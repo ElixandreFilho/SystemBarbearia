@@ -482,7 +482,6 @@ body:has(.auth-page) .global-app-bar {
 
 .appointment-booking-dialog--standard .v-select .v-field,
 .appointment-booking-dialog--standard .v-textarea .v-field {
-  border: 1px solid rgba(148, 163, 184, 0.42) !important;
   border-radius: 10px !important;
   background: #0b1424 !important;
 }
@@ -824,7 +823,8 @@ body:has(.auth-page) .global-app-bar {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Zero de verdade: qualquer duração anima top/left e desloca os menus do Vuetify. */
+    transition-duration: 0s !important;
   }
 }
 
@@ -1011,9 +1011,13 @@ body:has(.auth-page) .global-app-bar {
   margin-top: 4px;
 }
 
+.v-overlay-container .v-dialog .appointment-booking-dialog--standard .v-textarea {
+  margin-top: 18px !important;
+}
+
 .v-overlay-container .v-dialog .appointment-booking-dialog--standard .v-select .v-field,
 .v-overlay-container .v-dialog .appointment-booking-dialog--standard .v-textarea .v-field {
-  border: 1px solid rgba(148, 163, 184, 0.38);
+  border: 0;
   background: #0b1424 !important;
   border-radius: 10px;
 }
@@ -1048,10 +1052,6 @@ body:has(.auth-page) .global-app-bar {
   color: #71809a !important;
   border: 1px solid rgba(148, 163, 184, 0.16);
   box-shadow: none;
-}
-
-.v-overlay-container .v-dialog .appointment-booking-dialog--standard .v-text-field .v-field__outline {
-  display: none;
 }
 
 .v-overlay-container .v-dialog .appointment-booking-dialog--standard .v-textarea textarea {

@@ -14,6 +14,7 @@ import router from './router'
 import './styles/tokens.css'
 import './styles/design-tokens.css'
 import './styles/main.css'
+import './styles/panel.css'
 
 const vuetify = createVuetify({
   components,

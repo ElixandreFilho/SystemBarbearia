@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -9,13 +8,13 @@ import {
   watch,
 } from "vue";
 import { useRouter } from "vue-router";
-import type { ApexOptions } from "apexcharts";
 import { useDisplay } from "vuetify";
 
 import { apiRequest } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import type { User } from "../types/auth";
 import { useAutoDismiss } from "../composables/useAutoDismiss";
+import AdminDashboard from "../components/AdminDashboard.vue";
 import AppToast from "../components/AppToast.vue";
 import CustomerSelect from "../components/CustomerSelect.vue";
 import PasswordField from "../components/PasswordField.vue";
@@ -29,9 +28,6 @@ import {
   parseDate,
   statusLabel,
 } from "../utils/format";
-
-// A biblioteca de gráficos é pesada e só o Dashboard precisa dela.
-const ApexChart = defineAsyncComponent(() => import("vue3-apexcharts"));
 
 interface Service {
   id: string;
@@ -103,17 +99,6 @@ interface ReorderPreview {
   }[];
 }
 
-interface DashboardStats {
-  total_appointments: number;
-  confirmed_appointments: number;
-  completed_appointments: number;
-  cancelled_appointments: number;
-  no_show_appointments: number;
-  total_revenue_cents: number;
-  popular_services: { name: string; bookings: number }[];
-  daily_bookings: { date: string; bookings: number }[];
-}
-
 interface ShopSettings {
   id: number;
   name: string;
@@ -140,10 +125,6 @@ const customers = ref<Customer[]>([]);
 const appointments = ref<AdminAppointment[]>([]);
 const specialDates = ref<SpecialDate[]>([]);
 const blockedSlots = ref<BlockedSlot[]>([]);
-const stats = ref<DashboardStats | null>(null);
-const dailyBookings = ref<DashboardStats["daily_bookings"]>([]);
-const upcomingAppointments = ref<AdminAppointment[]>([]);
-const loadingCharts = ref(false);
 const days = ref<DayForm[]>(
   [
     "Segunda-feira",
@@ -217,6 +198,7 @@ const customerForm = ref({
   password: "",
 });
 const savingException = ref(false);
+const exceptionMode = ref<"day" | "slot">("day");
 const specialDateForm = ref({
   date: formatDate(new Date()),
   label: "",
@@ -232,7 +214,6 @@ const blockedSlotForm = ref({
 });
 const filterDate = ref(formatDate(new Date()));
 const filterStatus = ref("");
-const dashboardPeriod = ref<"today" | "7d" | "30d" | "all">("30d");
 const manualDate = ref(formatDate(new Date()));
 const manualCustomerId = ref("");
 const manualCustomer = ref<Customer | null>(null);
@@ -249,6 +230,7 @@ const dialogCustomerId = ref("");
 const dialogServiceIds = ref<string[]>([]);
 const dialogSlot = ref("");
 const dialogSlots = ref<string[]>([]);
+const dialogSlotNotice = ref("");
 const dialogNotes = ref("");
 let manualSlotsRequestId = 0;
 let dialogSlotsRequestId = 0;
@@ -307,10 +289,11 @@ const visibleAppointments = computed(() => {
   const filtered = !appointmentServiceFilter.value
     ? appointments.value
     : appointments.value.filter((appointment) =>
-    appointment.service_names.includes(appointmentServiceFilter.value),
-  );
+        appointment.service_names.includes(appointmentServiceFilter.value),
+      );
   return [...filtered].sort(
-    (a, b) => Number(a.status === "CANCELLED") - Number(b.status === "CANCELLED"),
+    (a, b) =>
+      Number(a.status === "CANCELLED") - Number(b.status === "CANCELLED"),
   );
 });
 const activeCalendarStatuses = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"];
@@ -419,6 +402,7 @@ function openNewAppointment(date: string, slot: string) {
   dialogServiceIds.value = [];
   dialogSlot.value = slot;
   dialogSlots.value = [slot];
+  dialogSlotNotice.value = "";
   dialogNotes.value = "";
   appointmentDialogOpen.value = true;
 }
@@ -482,6 +466,19 @@ function isCalendarSlotOccupied(date: string, time: string) {
   return overlapping(appointments.value, date, time, CELL_MINUTES).length > 0;
 }
 
+/** O calendário não oferece horário que já passou: a API recusaria. */
+const now = ref(new Date());
+const clock = window.setInterval(() => (now.value = new Date()), 30_000);
+onBeforeUnmount(() => window.clearInterval(clock));
+
+function isPastSlot(date: string, time: string) {
+  const today = formatDate(now.value);
+  return (
+    date < today ||
+    (date === today && time < now.value.toTimeString().slice(0, 5))
+  );
+}
+
 const manualSlotOptions = computed(() =>
   [...new Set([...manualSlots.value, ...manualOccupiedSlots.value])].sort(),
 );
@@ -516,7 +513,10 @@ async function selectManualSlot(slot: string) {
     replacementAppointments.value = conflicts;
     replacementDialogOpen.value = true;
   } catch (error) {
-    errorMessage.value = errorText(error, "Não foi possível consultar o horário.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível consultar o horário.",
+    );
   }
 }
 
@@ -646,10 +646,12 @@ async function confirmReschedule() {
     );
     successMessage.value = `${preview.appointment.customer_name} foi realocado para ${preview.time}.`;
     reschedulePreview.value = null;
-    await refreshAgenda();
+    await loadAppointments();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível realocar o agendamento.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível realocar o agendamento.",
+    );
   } finally {
     savingReorder.value = false;
   }
@@ -693,10 +695,11 @@ async function confirmReorder() {
     );
     successMessage.value = "Ordem dos agendamentos atualizada.";
     reorderPreview.value = null;
-    void loadUpcoming();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível reorganizar os agendamentos.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível reorganizar os agendamentos.",
+    );
     await loadAppointments();
   } finally {
     savingReorder.value = false;
@@ -713,121 +716,6 @@ function openCustomerBooking(customer: Customer) {
   void scrollToPanel(() => manualPanelRef.value);
 }
 
-const serviceChartSeries = computed(() =>
-  (stats.value?.popular_services ?? []).map((service) => service.bookings),
-);
-const serviceChartLabels = computed(() =>
-  (stats.value?.popular_services ?? []).map((service) => service.name),
-);
-const statusChartSeries = computed(() => [
-  stats.value?.confirmed_appointments ?? 0,
-  stats.value?.completed_appointments ?? 0,
-  stats.value?.cancelled_appointments ?? 0,
-  stats.value?.no_show_appointments ?? 0,
-]);
-// O ApexCharts não resolve variáveis CSS: aqui as cores precisam ser hexadecimais.
-const CHART_TEXT = "#c3cbd8";
-const CHART_SURFACE = "#0f1b2e";
-
-function donutOptions(
-  labels: string[],
-  colors: string[],
-  totalLabel: string,
-): ApexOptions {
-  return {
-    chart: {
-      type: "donut",
-      toolbar: { show: false },
-      fontFamily: "Manrope, sans-serif",
-    },
-    labels,
-    colors,
-    dataLabels: { enabled: false },
-    legend: {
-      position: "bottom",
-      fontFamily: "Manrope, sans-serif",
-      labels: { colors: CHART_TEXT },
-    },
-    stroke: { colors: [CHART_SURFACE] },
-    plotOptions: {
-      pie: {
-        donut: {
-          size: "66%",
-          labels: {
-            show: true,
-            value: { color: "#f4f6f9" },
-            total: { show: true, label: totalLabel, color: CHART_TEXT },
-          },
-        },
-      },
-    },
-    tooltip: { theme: "dark" },
-  };
-}
-
-const serviceChartOptions = computed(() =>
-  donutOptions(
-    serviceChartLabels.value,
-    ["#6f9ede", "#e0a84a", "#2fb38a", "#d9708f", "#9fb0c9"],
-    "Total",
-  ),
-);
-const statusChartOptions = computed(() =>
-  donutOptions(
-    ["Confirmados", "Concluídos", "Cancelados", "Não compareceu"],
-    ["#6f9ede", "#2fb38a", "#d8665b", "#e0a84a"],
-    "Total",
-  ),
-);
-const dailyChartSeries = computed(() => {
-  const counts = new Map(
-    dailyBookings.value.map((item) => [item.date, item.bookings]),
-  );
-  const today = formatDate(new Date());
-  return [
-    {
-      name: "Atendimentos",
-      data: Array.from({ length: 30 }, (_, index) => {
-        const date = addDays(today, index - 29);
-        return {
-          x: `${date.slice(8)}/${date.slice(5, 7)}`,
-          y: counts.get(date) ?? 0,
-        };
-      }),
-    },
-  ];
-});
-const dailyChartOptions = computed<ApexOptions>(() => ({
-  chart: {
-    type: "bar",
-    toolbar: { show: false },
-    fontFamily: "Manrope, sans-serif",
-  },
-  colors: ["#6f9ede"],
-  dataLabels: { enabled: false },
-  plotOptions: { bar: { columnWidth: "70%", borderRadius: 2 } },
-  grid: { borderColor: "#26354d" },
-  xaxis: {
-    tickAmount: width.value < 600 ? 5 : 10,
-    tickPlacement: "on",
-    labels: { rotate: 0, hideOverlappingLabels: true, style: { colors: CHART_TEXT } },
-    axisBorder: { show: false },
-    axisTicks: { show: false },
-  },
-  yaxis: {
-    min: 0,
-    forceNiceScale: true,
-    labels: {
-      style: { colors: CHART_TEXT },
-      formatter: (value) => String(Math.round(value)),
-    },
-  },
-  tooltip: {
-    theme: "dark",
-    y: { formatter: (value) => `${value} atendimento(s)` },
-  },
-}));
-
 function resetForm() {
   form.value = { id: "", name: "", description: "", price: "", duration: "30" };
 }
@@ -836,7 +724,6 @@ function selectAdminSection(section: string) {
   adminSection.value = section;
   moreMenuOpen.value = false;
   window.scrollTo({ top: 0 });
-  if (section === "dashboard") void loadUpcoming();
 }
 
 function editService(service: Service) {
@@ -951,8 +838,7 @@ async function saveCustomer() {
       : "Cliente cadastrado.";
     resetCustomerForm();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar o cliente.");
+    errorMessage.value = errorText(error, "Não foi possível salvar o cliente.");
   } finally {
     savingCustomer.value = false;
   }
@@ -970,8 +856,10 @@ async function deactivateCustomer(customer: Customer) {
     customers.value = [...customers.value];
     successMessage.value = "Cliente desativado.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível desativar o cliente.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível desativar o cliente.",
+    );
   }
 }
 
@@ -994,19 +882,14 @@ const timezoneOptions = computed(() => [
 async function loadAdminData() {
   loading.value = true;
   try {
-    const [
-      serviceData,
-      hourData,
-      settingsData,
-      specialData,
-      blockedData,
-    ] = await Promise.all([
-      apiRequest<Service[]>("/admin/services", {}, token()),
-      apiRequest<BusinessHour[]>("/admin/business-hours", {}, token()),
-      apiRequest<ShopSettings>("/admin/settings", {}, token()),
-      apiRequest<SpecialDate[]>("/admin/special-dates", {}, token()),
-      apiRequest<BlockedSlot[]>("/admin/blocked-slots", {}, token()),
-    ]);
+    const [serviceData, hourData, settingsData, specialData, blockedData] =
+      await Promise.all([
+        apiRequest<Service[]>("/admin/services", {}, token()),
+        apiRequest<BusinessHour[]>("/admin/business-hours", {}, token()),
+        apiRequest<ShopSettings>("/admin/settings", {}, token()),
+        apiRequest<SpecialDate[]>("/admin/special-dates", {}, token()),
+        apiRequest<BlockedSlot[]>("/admin/blocked-slots", {}, token()),
+      ]);
     services.value = serviceData;
     specialDates.value = specialData;
     blockedSlots.value = blockedData;
@@ -1031,8 +914,10 @@ async function loadAdminData() {
         }));
     });
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível carregar a área administrativa.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível carregar a área administrativa.",
+    );
   } finally {
     loading.value = false;
   }
@@ -1077,76 +962,6 @@ async function loadAppointments(append = false) {
   }
 }
 
-async function loadUpcoming() {
-  const now = new Date();
-  const today = formatDate(now);
-  const time = toTime(now.getHours() * 60 + now.getMinutes());
-  try {
-    const items = await apiRequest<AdminAppointment[]>(
-      `/admin/appointments?from=${today}&status=CONFIRMED&limit=50`,
-      {},
-      token(),
-    );
-    upcomingAppointments.value = items
-      .filter((item) => item.date > today || formatTime(item.end_time) > time)
-      .slice(0, 5);
-  } catch (error) {
-    errorMessage.value = errorText(
-      error,
-      "Não foi possível carregar os próximos atendimentos.",
-    );
-  }
-}
-
-async function loadStats() {
-  try {
-    const query = new URLSearchParams();
-    if (dashboardPeriod.value !== "all") {
-      const today = formatDate(new Date());
-      const daysBack = { today: 0, "7d": 6, "30d": 29 }[dashboardPeriod.value];
-      query.set("from", addDays(today, -daysBack));
-      query.set("to", today);
-    }
-    stats.value = await apiRequest<DashboardStats>(
-      `/admin/appointments/dashboard${query.toString() ? `?${query.toString()}` : ""}`,
-      {},
-      token(),
-    );
-  } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível carregar os indicadores.");
-  }
-}
-
-async function loadDailyBookings() {
-  loadingCharts.value = true;
-  try {
-    const today = formatDate(new Date());
-    const month = await apiRequest<DashboardStats>(
-      `/admin/appointments/dashboard?from=${addDays(today, -29)}&to=${today}`,
-      {},
-      token(),
-    );
-    dailyBookings.value = month.daily_bookings;
-  } catch (error) {
-    errorMessage.value = errorText(
-      error,
-      "Não foi possível carregar os dados dos gráficos.",
-    );
-  } finally {
-    loadingCharts.value = false;
-  }
-}
-
-function refreshAgenda() {
-  return Promise.all([
-    loadAppointments(),
-    loadStats(),
-    loadUpcoming(),
-    loadDailyBookings(),
-  ]);
-}
-
 async function loadManualSlots() {
   const requestId = ++manualSlotsRequestId;
   manualSlot.value = "";
@@ -1158,18 +973,19 @@ async function loadManualSlots() {
   try {
     const query = new URLSearchParams({ date: manualDate.value });
     manualServiceIds.value.forEach((id) => query.append("service_ids", id));
-    const availability = await apiRequest<{ slots: string[]; occupied_slots: string[] }>(
-      `/availability?${query.toString()}`,
-      {},
-      token(),
-    );
+    const availability = await apiRequest<{
+      slots: string[];
+      occupied_slots: string[];
+    }>(`/availability?${query.toString()}`, {}, token());
     if (requestId !== manualSlotsRequestId) return;
     manualSlots.value = [...new Set(availability.slots)];
     manualOccupiedSlots.value = [...new Set(availability.occupied_slots ?? [])];
   } catch (error) {
     if (requestId !== manualSlotsRequestId) return;
-    errorMessage.value =
-      errorText(error, "Não foi possível consultar os horários.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível consultar os horários.",
+    );
   }
 }
 
@@ -1178,6 +994,7 @@ async function loadDialogSlots() {
   const requestedSlot = dialogSlot.value;
   dialogSlot.value = "";
   dialogSlots.value = [];
+  dialogSlotNotice.value = "";
   if (!dialogDate.value || !dialogServiceIds.value.length) {
     if (requestId === dialogSlotsRequestId && requestedSlot) {
       dialogSlot.value = requestedSlot;
@@ -1191,11 +1008,10 @@ async function loadDialogSlots() {
     if (appointmentDialog.value?.id) {
       query.set("exclude_appointment_id", appointmentDialog.value.id);
     }
-    const availability = await apiRequest<{ slots: string[]; occupied_slots: string[] }>(
-      `/availability?${query.toString()}`,
-      {},
-      token(),
-    );
+    const availability = await apiRequest<{
+      slots: string[];
+      occupied_slots: string[];
+    }>(`/availability?${query.toString()}`, {}, token());
     if (requestId !== dialogSlotsRequestId) return;
     const original = appointmentDialog.value;
     const free = availability.slots.map(formatTime);
@@ -1205,14 +1021,19 @@ async function loadDialogSlots() {
     dialogSlots.value = [...new Set(free)].sort();
     if (dialogSlots.value.includes(requestedSlot))
       dialogSlot.value = requestedSlot;
-    else if (requestedSlot)
-      errorMessage.value = original
-        ? "O horário anterior não está livre com essa escolha. Selecione outro."
-        : `Os serviços escolhidos não cabem às ${requestedSlot}. Escolha outro horário no calendário.`;
+    else if (original && requestedSlot)
+      errorMessage.value =
+        "O horário anterior não está livre com essa escolha. Selecione outro.";
+    else if (!original && !dialogSlots.value.length)
+      dialogSlotNotice.value = `Não há horários livres em ${formatDateLabel(dialogDate.value)} para esses serviços. Feche e escolha outro dia no calendário.`;
+    else if (!original && requestedSlot)
+      dialogSlotNotice.value = `Os serviços escolhidos não cabem às ${requestedSlot}. Escolha outro horário acima.`;
   } catch (error) {
     if (requestId !== dialogSlotsRequestId) return;
-    errorMessage.value =
-      errorText(error, "Não foi possível consultar os horários.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível consultar os horários.",
+    );
     if (requestedSlot) {
       dialogSlots.value = [requestedSlot];
       dialogSlot.value = requestedSlot;
@@ -1273,12 +1094,14 @@ async function createManualAppointment() {
       token(),
     );
     successMessage.value = "Agendamento criado para o cliente.";
-      resetManualAppointmentForm();
-    await refreshAgenda();
+    resetManualAppointmentForm();
+    await loadAppointments();
     return true;
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível criar o agendamento.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível criar o agendamento.",
+    );
     return false;
   } finally {
     creatingAppointment.value = false;
@@ -1319,10 +1142,12 @@ async function submitAppointmentDialog() {
       : "Agendamento criado para o cliente.";
     saved = true;
     resetDialogAppointmentForm();
-    await refreshAgenda();
+    await loadAppointments();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar o agendamento.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível salvar o agendamento.",
+    );
   } finally {
     creatingAppointment.value = false;
   }
@@ -1368,10 +1193,12 @@ async function confirmPendingAction() {
       );
       successMessage.value = "Atendimento concluído.";
     }
-    await refreshAgenda();
+    await loadAppointments();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível atualizar o agendamento.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível atualizar o agendamento.",
+    );
   } finally {
     processingAction.value = false;
   }
@@ -1387,14 +1214,20 @@ async function deleteCancelledAppointment(appointment: AdminAppointment) {
     return;
   processingAction.value = true;
   try {
-    await apiRequest<void>(`/admin/appointments/${appointment.id}`, {
-      method: "DELETE",
-    }, token());
+    await apiRequest<void>(
+      `/admin/appointments/${appointment.id}`,
+      {
+        method: "DELETE",
+      },
+      token(),
+    );
     successMessage.value = "Agendamento excluído da lista.";
-    await refreshAgenda();
+    await loadAppointments();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível excluir o agendamento.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível excluir o agendamento.",
+    );
   } finally {
     processingAction.value = false;
   }
@@ -1507,8 +1340,7 @@ async function saveService() {
       : "Serviço criado.";
     resetForm();
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar o serviço.");
+    errorMessage.value = errorText(error, "Não foi possível salvar o serviço.");
   } finally {
     saving.value = false;
   }
@@ -1525,8 +1357,10 @@ async function deactivateService(service: Service) {
     service.is_active = false;
     successMessage.value = "Serviço desativado.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível desativar o serviço.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível desativar o serviço.",
+    );
   }
 }
 
@@ -1583,8 +1417,10 @@ async function saveBusinessHours() {
     );
     successMessage.value = "Horários de funcionamento atualizados.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar os horários.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível salvar os horários.",
+    );
   } finally {
     savingHours.value = false;
   }
@@ -1616,8 +1452,10 @@ async function createSpecialDate() {
     );
     successMessage.value = "Data especial cadastrada.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível cadastrar a data especial.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível cadastrar a data especial.",
+    );
   } finally {
     savingException.value = false;
   }
@@ -1637,8 +1475,10 @@ async function removeSpecialDate(item: SpecialDate) {
     );
     successMessage.value = "Data especial removida.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível remover a data especial.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível remover a data especial.",
+    );
   }
 }
 
@@ -1663,8 +1503,10 @@ async function createBlockedSlot() {
     );
     successMessage.value = "Bloqueio de horário cadastrado.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível cadastrar o bloqueio.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível cadastrar o bloqueio.",
+    );
   } finally {
     savingException.value = false;
   }
@@ -1684,8 +1526,10 @@ async function removeBlockedSlot(item: BlockedSlot) {
     );
     successMessage.value = "Bloqueio removido.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível remover o bloqueio.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível remover o bloqueio.",
+    );
   }
 }
 
@@ -1724,8 +1568,10 @@ async function saveLunch() {
       ? "Horário de almoço atualizado."
       : "Pausa para o almoço desligada.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar o horário de almoço.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível salvar o horário de almoço.",
+    );
   } finally {
     savingLunch.value = false;
   }
@@ -1758,8 +1604,10 @@ async function saveShopSettings() {
     shopSettings.value = saved;
     successMessage.value = "Dados da barbearia atualizados.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível salvar as configurações.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível salvar as configurações.",
+    );
   } finally {
     savingSettings.value = false;
   }
@@ -1787,8 +1635,10 @@ async function saveProfile() {
     profileForm.value.current_password = "";
     successMessage.value = "Perfil atualizado.";
   } catch (error) {
-    errorMessage.value =
-      errorText(error, "Não foi possível atualizar o perfil.");
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível atualizar o perfil.",
+    );
   } finally {
     savingProfile.value = false;
   }
@@ -1800,7 +1650,7 @@ async function logout() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadAdminData(), loadCustomers(), refreshAgenda()]);
+  await Promise.all([loadAdminData(), loadCustomers(), loadAppointments()]);
 });
 </script>
 
@@ -1886,175 +1736,10 @@ onMounted(async () => {
 
       <v-row v-else class="admin-grid">
         <v-col v-if="adminSection === 'dashboard'" cols="12">
-          <div class="dashboard-toolbar">
-            <div>
-              <p class="section-kicker">Visão geral</p>
-              <h2>Desempenho da barbearia</h2>
-            </div>
-            <v-btn-toggle
-              v-model="dashboardPeriod"
-              mandatory
-              density="comfortable"
-              class="period-toggle"
-              @update:model-value="loadStats"
-            >
-              <v-btn value="today">Hoje</v-btn>
-              <v-btn value="7d">7 dias</v-btn>
-              <v-btn value="30d">30 dias</v-btn>
-              <v-btn value="all">Todos</v-btn>
-            </v-btn-toggle>
-          </div>
-          <section class="metrics-grid">
-            <article class="metric-card">
-              <span>Agendamentos ativos</span>
-              <strong>{{ stats?.total_appointments ?? 0 }}</strong>
-              <small
-                >{{ stats?.confirmed_appointments ?? 0 }} confirmados</small
-              >
-            </article>
-            <article class="metric-card">
-              <span>Faturamento previsto</span>
-              <strong>{{
-                formatMoney(stats?.total_revenue_cents ?? 0)
-              }}</strong>
-              <small>Reservas não canceladas</small>
-            </article>
-            <article class="metric-card">
-              <span>Concluídos</span>
-              <strong>{{ stats?.completed_appointments ?? 0 }}</strong>
-              <small>Atendimentos realizados</small>
-            </article>
-            <article class="metric-card metric-card--cancelled">
-              <span>Cancelados</span>
-              <strong>{{ stats?.cancelled_appointments ?? 0 }}</strong>
-              <small>Ficam fora do faturamento</small>
-            </article>
-            <article class="metric-card metric-card--accent">
-              <span>Mais procurado</span>
-              <strong>{{
-                stats?.popular_services?.[0]?.name || "Ainda sem dados"
-              }}</strong>
-              <small
-                >{{
-                  stats?.popular_services?.[0]?.bookings || 0
-                }}
-                agendamento(s)</small
-              >
-            </article>
-          </section>
-          <section class="dashboard-insights" aria-label="Resumo da operação">
-            <article class="insight-panel">
-              <div class="insight-heading">
-                <div>
-                  <p class="section-kicker">Catálogo</p>
-                  <h2>Serviços mais procurados</h2>
-                </div>
-                <v-icon icon="mdi-chart-donut" aria-hidden="true" />
-              </div>
-              <div
-                v-if="!serviceChartSeries.length"
-                class="empty-state empty-state--compact"
-              >
-                Ainda não há dados suficientes.
-              </div>
-              <ApexChart
-                v-else
-                type="donut"
-                height="230"
-                :options="serviceChartOptions"
-                :series="serviceChartSeries"
-              />
-            </article>
-            <article class="insight-panel">
-              <div class="insight-heading">
-                <div>
-                  <p class="section-kicker">Status</p>
-                  <h2>Resumo dos atendimentos</h2>
-                </div>
-                <v-icon icon="mdi-chart-arc" aria-hidden="true" />
-              </div>
-              <ApexChart
-                type="donut"
-                height="230"
-                :options="statusChartOptions"
-                :series="statusChartSeries"
-              />
-            </article>
-            <article class="insight-panel insight-panel--wide">
-              <div class="insight-heading">
-                <div>
-                  <p class="section-kicker">Ritmo da agenda</p>
-                  <h2>Atendimentos nos últimos 30 dias</h2>
-                </div>
-                <v-progress-circular
-                  v-if="loadingCharts"
-                  indeterminate
-                  size="18"
-                  width="2"
-                  color="steel-blue"
-                />
-              </div>
-              <ApexChart
-                type="bar"
-                height="220"
-                :options="dailyChartOptions"
-                :series="dailyChartSeries"
-              />
-            </article>
-          </section>
-        </v-col>
-
-        <v-col v-if="adminSection === 'dashboard'" cols="12">
-          <section class="upcoming-panel">
-            <div class="insight-heading">
-              <div>
-                <p class="section-kicker">Agenda</p>
-                <h2>Próximos atendimentos</h2>
-              </div>
-              <v-btn
-                variant="outlined"
-                color="slate"
-                size="small"
-                @click="adminSection = 'appointments'"
-                >Ver agenda</v-btn
-              >
-            </div>
-            <div
-              v-if="!upcomingAppointments.length"
-              class="empty-state empty-state--compact"
-            >
-              Nenhum atendimento marcado daqui para a frente.
-            </div>
-            <div
-              v-for="appointment in upcomingAppointments"
-              :key="`upcoming-${appointment.id}`"
-              class="upcoming-row"
-            >
-              <div class="upcoming-time">
-                {{ formatTime(appointment.start_time) }}
-                <small>{{
-                  appointment.date === formatDate(new Date())
-                    ? "hoje"
-                    : appointment.date.slice(8) +
-                      "/" +
-                      appointment.date.slice(5, 7)
-                }}</small>
-              </div>
-              <div class="upcoming-main">
-                <strong>{{ appointment.customer_name }}</strong>
-                <span>{{ appointment.service_names.join(" · ") }}</span>
-              </div>
-              <span
-                class="appointment-status"
-                :class="`appointment-status--${appointment.status.toLowerCase()}`"
-              >
-                <i aria-hidden="true" />{{ statusLabel(appointment.status) }}
-              </span>
-              <strong class="upcoming-price">{{
-                formatMoney(appointment.total_price_cents)
-              }}</strong>
-            </div>
-          </section>
+          <AdminDashboard
+            @error="errorMessage = $event"
+            @open-agenda="adminSection = 'appointments'"
+          />
         </v-col>
 
         <v-col
@@ -2063,7 +1748,7 @@ onMounted(async () => {
           lg="8"
           class="calendar-column"
         >
-          <section v-if="!appointmentsListView" class="calendar-shell">
+          <section v-if="!appointmentsListView" class="panel calendar-shell">
             <div class="calendar-toolbar">
               <div>
                 <p class="section-kicker">Operação</p>
@@ -2143,8 +1828,7 @@ onMounted(async () => {
                 :aria-pressed="day.key === calendarDate"
                 @click="calendarDate = day.key"
               >
-                <span>{{ day.day }}</span
-                ><strong>{{ day.number }}</strong>
+                <span>{{ day.day }}</span><strong>{{ day.number }}</strong>
               </button>
             </div>
             <div
@@ -2152,22 +1836,29 @@ onMounted(async () => {
               :class="{ 'calendar-board--single': singleDayCalendar }"
             >
               <div v-if="!singleDayCalendar" class="calendar-corner">Hora</div>
-              <template v-if="!singleDayCalendar"><div
-                v-for="day in calendarDays"
-                :key="day.key"
-                class="calendar-day-header"
-                :class="{ 'calendar-day-header--today': day.isToday }"
+              <template v-if="!singleDayCalendar"
+                ><div
+                  v-for="day in calendarDays"
+                  :key="day.key"
+                  class="calendar-day-header"
+                  :class="{ 'calendar-day-header--today': day.isToday }"
+                >
+                  <span>{{ day.day }}</span><strong>{{ day.number }}</strong>
+                </div></template
               >
-                <span>{{ day.day }}</span
-                ><strong>{{ day.number }}</strong>
-              </div></template>
               <template v-for="time in calendarTimes" :key="time">
                 <div class="calendar-time">{{ time }}</div>
                 <div
                   v-for="day in boardDays"
                   :key="`${day.key}-${time}`"
                   class="calendar-cell"
-                  :class="{ 'calendar-cell--occupied': isCalendarSlotOccupied(day.key, time) }"
+                  :class="{
+                    'calendar-cell--occupied': isCalendarSlotOccupied(
+                      day.key,
+                      time,
+                    ),
+                    'calendar-cell--past': isPastSlot(day.key, time),
+                  }"
                   @dragover="overCalendarCell"
                   @drop="dropCalendarCell($event, day.key, time)"
                 >
@@ -2202,8 +1893,7 @@ onMounted(async () => {
                         prepareAccessibleMove(appointment, 1)
                       "
                     >
-                      <strong>{{ appointment.customer_name }}</strong
-                      ><span
+                      <strong>{{ appointment.customer_name }}</strong><span
                         >{{ formatTime(appointment.start_time) }}–{{
                           formatTime(appointment.end_time)
                         }}</span
@@ -2211,7 +1901,10 @@ onMounted(async () => {
                     </button>
                   </div>
                   <button
-                    v-if="!isCalendarSlotOccupied(day.key, time)"
+                    v-if="
+                      !isCalendarSlotOccupied(day.key, time) &&
+                      !isPastSlot(day.key, time)
+                    "
                     class="calendar-add"
                     type="button"
                     :aria-label="`Agendar em ${day.number} de ${day.month} às ${time}`"
@@ -2223,7 +1916,7 @@ onMounted(async () => {
               </template>
             </div>
           </section>
-          <section v-else class="appointments-list-shell">
+          <section v-else class="panel appointments-list-shell">
             <div class="calendar-toolbar list-toolbar">
               <div>
                 <p class="section-kicker">Operação</p>
@@ -2289,8 +1982,8 @@ onMounted(async () => {
                 hide-details
                 @update:model-value="loadAppointments()"
               /><v-btn
+                class="panel-action"
                 variant="outlined"
-                color="slate"
                 @click="
                   filterDate = '';
                   filterStatus = '';
@@ -2347,19 +2040,26 @@ onMounted(async () => {
                   }}</span>
                 </div>
                 <div class="appointment-list-person">
-                  <strong>{{ appointment.customer_name }}</strong
-                  ><small>{{ formatMoney(appointment.total_price_cents) }}</small>
+                  <strong>{{ appointment.customer_name }}</strong><small>{{
+                    formatMoney(appointment.total_price_cents)
+                  }}</small>
                 </div>
-                <div class="appointment-list-field appointment-list-field--service">
+                <div
+                  class="appointment-list-field appointment-list-field--service"
+                >
                   <span>Serviço</span
                   ><strong>{{ appointment.service_names.join(" · ") }}</strong
                   ><small>{{ appointment.total_duration_minutes }} min</small>
                 </div>
-                <div class="appointment-list-field appointment-list-field--date">
+                <div
+                  class="appointment-list-field appointment-list-field--date"
+                >
                   <span>Data</span
                   ><strong>{{ formatDateLabel(appointment.date) }}</strong>
                 </div>
-                <div class="appointment-list-field appointment-list-field--time">
+                <div
+                  class="appointment-list-field appointment-list-field--time"
+                >
                   <span>Horário</span
                   ><strong>{{ formatTime(appointment.start_time) }}</strong>
                 </div>
@@ -2441,16 +2141,16 @@ onMounted(async () => {
         </v-col>
 
         <v-col v-if="adminSection === 'appointments'" cols="12" lg="4">
-          <section ref="manualPanelRef" class="form-panel manual-panel">
-            <div class="manual-panel-heading">
-              <span class="manual-panel-icon"
+          <section ref="manualPanelRef" class="panel panel--form manual-panel">
+            <header class="panel-heading">
+              <span class="panel-icon"
                 ><v-icon icon="mdi-calendar-plus-outline"
               /></span>
               <div>
-                <p class="section-kicker">OPERAÇÃO</p>
                 <h2>Agendar cliente</h2>
+                <p>Escolha cliente, serviço e horário</p>
               </div>
-            </div>
+            </header>
             <CustomerSelect
               v-model="manualCustomerId"
               :selected="manualCustomer"
@@ -2497,7 +2197,7 @@ onMounted(async () => {
               >
               <span v-if="!manualSlotOptions.length" class="empty-slots">{{
                 manualServiceIds.length
-                  ? "Nenhum horário nesta data."
+                  ? "Não há horários livres nesta data. Escolha outro dia."
                   : "Selecione serviços e data."
               }}</span>
             </div>
@@ -2520,69 +2220,169 @@ onMounted(async () => {
           </section>
         </v-col>
 
-        <v-col
-          v-if="adminSection === 'services' || adminSection === 'hours'"
-          cols="12"
-          :lg="adminSection === 'services' ? 7 : 12"
-        >
-          <section v-if="adminSection === 'services'" class="admin-section">
-            <div class="section-heading">
-              <div>
-                <p class="section-kicker">Catálogo</p>
-                <h2>Serviços</h2>
-              </div>
-              <v-btn
-                variant="outlined"
-                color="slate"
-                @click="
-                  resetForm();
-                  scrollToPanel(() => servicePanelRef);
-                "
-                >Novo serviço</v-btn
-              >
-            </div>
-            <div v-if="!services.length" class="empty-state">
-              Nenhum serviço cadastrado.
-            </div>
-            <div
-              v-for="service in services"
-              :key="service.id"
-              class="service-row"
-              :class="{ 'service-row--inactive': !service.is_active }"
-            >
-              <div>
-                <strong>{{ service.name }}</strong>
-                <span
-                  >{{ service.duration_minutes }} min ·
-                  {{ formatMoney(service.price_cents) }}</span
-                >
-              </div>
-              <div class="row-actions">
-                <v-chip size="small" variant="outlined">{{
-                  service.is_active ? "Ativo" : "Inativo"
-                }}</v-chip>
-                <v-btn variant="text" size="small" @click="editService(service)"
-                  >Editar</v-btn
-                >
+        <template v-if="adminSection === 'services'">
+          <v-col cols="12" lg="8">
+            <section class="panel">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-content-cut"
+                /></span>
+                <div>
+                  <h2>Catálogo de serviços</h2>
+                  <p>
+                    {{ activeServices().length }} disponíveis para agendamento
+                  </p>
+                </div>
                 <v-btn
-                  v-if="service.is_active"
-                  variant="text"
-                  size="small"
-                  @click="deactivateService(service)"
-                  >Desativar</v-btn
+                  class="panel-action"
+                  variant="outlined"
+                  prepend-icon="mdi-plus"
+                  @click="
+                    resetForm();
+                    scrollToPanel(() => servicePanelRef);
+                  "
+                  >Novo serviço</v-btn
                 >
+              </header>
+              <p v-if="!services.length" class="panel-empty">
+                Nenhum serviço cadastrado.
+              </p>
+              <div v-else class="panel-list">
+                <article
+                  v-for="service in services"
+                  :key="service.id"
+                  class="list-card"
+                  :class="{ 'list-card--inactive': !service.is_active }"
+                >
+                  <span class="list-card-avatar" aria-hidden="true"
+                    ><v-icon icon="mdi-content-cut" size="18"
+                  /></span>
+                  <div class="list-card-main">
+                    <strong>{{ service.name }}</strong>
+                    <span
+                      >{{ service.duration_minutes }} min<template
+                        v-if="service.description"
+                      >
+                        · {{ service.description }}</template
+                      ></span
+                    >
+                  </div>
+                  <div class="list-card-meta">
+                    <strong>{{ formatMoney(service.price_cents) }}</strong>
+                    <span
+                      class="status-dot"
+                      :class="{ 'status-dot--on': service.is_active }"
+                      >{{ service.is_active ? "Ativo" : "Inativo" }}</span
+                    >
+                  </div>
+                  <div class="list-card-actions">
+                    <button
+                      class="icon-action"
+                      type="button"
+                      :aria-label="`Editar ${service.name}`"
+                      @click="editService(service)"
+                    >
+                      <v-icon icon="mdi-pencil-outline" size="18" />
+                    </button>
+                    <v-menu v-if="service.is_active" location="bottom end">
+                      <template #activator="{ props }">
+                        <button
+                          v-bind="props"
+                          class="icon-action"
+                          type="button"
+                          :aria-label="`Mais ações de ${service.name}`"
+                        >
+                          <v-icon icon="mdi-dots-vertical" size="18" />
+                        </button>
+                      </template>
+                      <v-list>
+                        <v-list-item
+                          prepend-icon="mdi-cancel"
+                          title="Desativar"
+                          @click="deactivateService(service)"
+                        />
+                      </v-list>
+                    </v-menu>
+                  </div>
+                </article>
               </div>
-            </div>
-          </section>
+            </section>
+          </v-col>
+          <v-col cols="12" lg="4">
+            <section
+              ref="servicePanelRef"
+              class="panel panel--form panel--sticky"
+            >
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-tag-plus-outline"
+                /></span>
+                <div>
+                  <h2>
+                    {{ editing() ? "Editar serviço" : "Cadastrar serviço" }}
+                  </h2>
+                  <p>Nome, preço e duração</p>
+                </div>
+              </header>
+              <div class="panel-fields">
+                <v-text-field
+                  v-model="form.name"
+                  label="Nome do serviço"
+                  variant="outlined"
+                  :rules="[requiredRule]"
+                />
+                <v-textarea
+                  v-model="form.description"
+                  label="Descrição"
+                  rows="3"
+                  variant="outlined"
+                  hide-details="auto"
+                />
+                <div class="panel-fields-row">
+                  <v-text-field
+                    v-model="form.price"
+                    label="Preço (R$)"
+                    placeholder="35,00"
+                    variant="outlined"
+                    :rules="[positiveNumberRule]"
+                  />
+                  <v-text-field
+                    v-model="form.duration"
+                    label="Minutos"
+                    type="number"
+                    variant="outlined"
+                    :rules="[positiveNumberRule]"
+                  />
+                </div>
+                <v-btn
+                  class="save-button"
+                  block
+                  :loading="saving"
+                  @click="saveService"
+                >
+                  {{ editing() ? "Salvar alterações" : "Cadastrar serviço" }}
+                </v-btn>
+              </div>
+            </section>
+          </v-col>
+        </template>
 
-          <section v-if="adminSection === 'hours'" class="admin-section">
-            <div class="section-heading">
+        <v-col v-if="adminSection === 'hours'" cols="12">
+          <section class="panel">
+            <header class="panel-heading">
+              <span class="panel-icon"
+                ><v-icon icon="mdi-clock-outline"
+              /></span>
               <div>
-                <p class="section-kicker">Agenda</p>
                 <h2>Horários de funcionamento</h2>
+                <p>Pausa para o almoço e períodos de cada dia</p>
               </div>
-            </div>
-            <div class="lunch-card" role="group" aria-label="Pausa para o almoço">
+            </header>
+            <div
+              class="lunch-card"
+              role="group"
+              aria-label="Pausa para o almoço"
+            >
               <v-checkbox
                 v-model="lunchForm.enabled"
                 label="Fechar a agenda para o almoço"
@@ -2673,141 +2473,139 @@ onMounted(async () => {
           </section>
         </v-col>
 
-        <v-col v-if="adminSection === 'services'" cols="12" lg="5">
-          <section ref="servicePanelRef" class="form-panel">
-            <p class="section-kicker">
-              {{ editing() ? "Editar serviço" : "Novo serviço" }}
-            </p>
-            <h2>{{ editing() ? "Atualizar serviço" : "Cadastrar serviço" }}</h2>
-            <v-text-field
-              v-model="form.name"
-              label="Nome do serviço"
-              variant="outlined"
-              :rules="[requiredRule]"
-            />
-            <v-textarea
-              v-model="form.description"
-              label="Descrição"
-              rows="3"
-              variant="outlined"
-            />
-            <v-row>
-              <v-col cols="7"
-                ><v-text-field
-                  v-model="form.price"
-                  label="Preço (R$)"
-                  placeholder="35,00"
-                  variant="outlined"
-                  :rules="[positiveNumberRule]"
-              /></v-col>
-              <v-col cols="5"
-                ><v-text-field
-                  v-model="form.duration"
-                  label="Minutos"
-                  type="number"
-                  variant="outlined"
-                  :rules="[positiveNumberRule]"
-              /></v-col>
-            </v-row>
-            <v-btn
-              class="save-button"
-              block
-              :loading="saving"
-              @click="saveService"
-            >
-              {{ editing() ? "Salvar alterações" : "Cadastrar serviço" }}
-            </v-btn>
-          </section>
-        </v-col>
-
-        <v-col v-if="adminSection === 'customers'" cols="12">
-          <v-row>
-            <v-col cols="12" lg="7">
-              <section class="admin-section">
-                <div class="section-heading">
-                  <div>
-                    <p class="section-kicker">Relacionamento</p>
-                    <h2>Clientes</h2>
-                  </div>
-                  <v-btn
-                    variant="outlined"
-                    color="slate"
-                    @click="
-                      resetCustomerForm();
-                      scrollToPanel(() => customerPanelRef);
-                    "
-                    >Novo cliente</v-btn
-                  >
-                </div>
-                <v-text-field
-                  v-model="customerSearch"
-                  label="Buscar por nome, e-mail ou telefone"
-                  prepend-inner-icon="mdi-magnify"
-                  variant="outlined"
-                  density="compact"
-                  hide-details
-                  class="customer-search"
-                  :loading="loadingCustomers"
-                />
-                <div
-                  v-if="!customers.length && !loadingCustomers"
-                  class="empty-state"
-                >
-                  Nenhum cliente encontrado.
-                </div>
-                <div
-                  v-for="customer in customers"
-                  :key="customer.id"
-                  class="customer-row"
-                  :class="{ 'customer-row--inactive': !customer.is_active }"
-                >
-                  <div>
-                    <strong>{{ customer.full_name }}</strong
-                    ><span>{{
-                      customer.email ||
-                      customer.phone ||
-                      "Sem contato cadastrado"
-                    }}</span>
-                  </div>
-                  <div class="row-actions">
-                    <v-chip size="small" variant="outlined">{{
-                      customer.is_active ? "Ativo" : "Inativo"
-                    }}</v-chip
-                    ><v-btn
-                      variant="text"
-                      size="small"
-                      @click="editCustomer(customer)"
-                      >Editar</v-btn
-                    ><v-btn
-                      v-if="customer.is_active"
-                      variant="text"
-                      size="small"
-                      @click="deactivateCustomer(customer)"
-                      >Desativar</v-btn
-                    >
-                  </div>
+        <template v-if="adminSection === 'customers'">
+          <v-col cols="12" lg="8">
+            <section class="panel">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-account-group-outline"
+                /></span>
+                <div>
+                  <h2>Clientes da barbearia</h2>
+                  <p>Encontre, edite ou agende um horário</p>
                 </div>
                 <v-btn
-                  v-if="hasMoreCustomers"
-                  block
+                  class="panel-action"
                   variant="outlined"
-                  color="slate"
-                  :loading="loadingCustomers"
-                  @click="loadCustomers(true)"
-                  >Carregar mais</v-btn
+                  prepend-icon="mdi-plus"
+                  @click="
+                    resetCustomerForm();
+                    scrollToPanel(() => customerPanelRef);
+                  "
+                  >Novo cliente</v-btn
                 >
-              </section>
-            </v-col>
-            <v-col cols="12" lg="5">
-              <section ref="customerPanelRef" class="form-panel">
-                <p class="section-kicker">
-                  {{ customerForm.id ? "Editar cliente" : "Novo cliente" }}
-                </p>
-                <h2>
-                  {{
-                    customerForm.id ? "Atualizar cadastro" : "Cadastrar cliente"
-                  }}
-                </h2>
+              </header>
+              <v-text-field
+                v-model="customerSearch"
+                label="Buscar por nome, e-mail ou telefone"
+                prepend-inner-icon="mdi-magnify"
+                variant="outlined"
+                density="compact"
+                hide-details
+                class="customer-search"
+                :loading="loadingCustomers"
+              />
+              <p
+                v-if="!customers.length && !loadingCustomers"
+                class="panel-empty"
+              >
+                Nenhum cliente encontrado.
+              </p>
+              <div v-else class="panel-list">
+                <article
+                  v-for="customer in customers"
+                  :key="customer.id"
+                  class="list-card"
+                  :class="{ 'list-card--inactive': !customer.is_active }"
+                >
+                  <span class="list-card-avatar" aria-hidden="true">{{
+                    customer.full_name.charAt(0).toUpperCase()
+                  }}</span>
+                  <div class="list-card-main">
+                    <strong>{{ customer.full_name }}</strong>
+                    <span>{{
+                      [customer.email, customer.phone]
+                        .filter(Boolean)
+                        .join(" · ") || "Sem contato cadastrado"
+                    }}</span>
+                  </div>
+                  <div class="list-card-meta">
+                    <span
+                      class="status-dot"
+                      :class="{ 'status-dot--on': customer.is_active }"
+                      >{{ customer.is_active ? "Ativo" : "Inativo" }}</span
+                    >
+                  </div>
+                  <div class="list-card-actions">
+                    <button
+                      v-if="customer.is_active"
+                      class="icon-action"
+                      type="button"
+                      :aria-label="`Agendar para ${customer.full_name}`"
+                      @click="openCustomerBooking(customer)"
+                    >
+                      <v-icon icon="mdi-calendar-plus-outline" size="18" />
+                    </button>
+                    <button
+                      class="icon-action"
+                      type="button"
+                      :aria-label="`Editar ${customer.full_name}`"
+                      @click="editCustomer(customer)"
+                    >
+                      <v-icon icon="mdi-pencil-outline" size="18" />
+                    </button>
+                    <v-menu v-if="customer.is_active" location="bottom end">
+                      <template #activator="{ props }">
+                        <button
+                          v-bind="props"
+                          class="icon-action"
+                          type="button"
+                          :aria-label="`Mais ações de ${customer.full_name}`"
+                        >
+                          <v-icon icon="mdi-dots-vertical" size="18" />
+                        </button>
+                      </template>
+                      <v-list>
+                        <v-list-item
+                          prepend-icon="mdi-cancel"
+                          title="Desativar"
+                          @click="deactivateCustomer(customer)"
+                        />
+                      </v-list>
+                    </v-menu>
+                  </div>
+                </article>
+              </div>
+              <v-btn
+                v-if="hasMoreCustomers"
+                class="panel-action load-more"
+                block
+                variant="outlined"
+                :loading="loadingCustomers"
+                @click="loadCustomers(true)"
+                >Carregar mais</v-btn
+              >
+            </section>
+          </v-col>
+          <v-col cols="12" lg="4">
+            <section
+              ref="customerPanelRef"
+              class="panel panel--form panel--sticky"
+            >
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-account-plus-outline"
+                /></span>
+                <div>
+                  <h2>
+                    {{
+                      customerForm.id ? "Editar cliente" : "Cadastrar cliente"
+                    }}
+                  </h2>
+                  <p>Dados de contato e acesso</p>
+                </div>
+              </header>
+              <div class="panel-fields">
                 <v-text-field
                   v-model="customerForm.full_name"
                   label="Nome completo"
@@ -2851,17 +2649,24 @@ onMounted(async () => {
                     customerForm.id ? "Salvar alterações" : "Cadastrar cliente"
                   }}</v-btn
                 >
-              </section>
-            </v-col>
-          </v-row>
-        </v-col>
+              </div>
+            </section>
+          </v-col>
+        </template>
 
-        <v-col v-if="adminSection === 'settings'" cols="12">
-          <v-row>
-            <v-col cols="12" md="6">
-              <section class="settings-panel">
-                <p class="section-kicker">Perfil do administrador</p>
-                <h2>Seus dados</h2>
+        <template v-if="adminSection === 'settings'">
+          <v-col cols="12" md="6">
+            <section class="panel panel--form panel--fill">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-account-cog-outline"
+                /></span>
+                <div>
+                  <h2>Seus dados</h2>
+                  <p>Perfil e acesso do administrador</p>
+                </div>
+              </header>
+              <div class="panel-fields">
                 <v-text-field
                   v-model="profileForm.full_name"
                   label="Nome completo"
@@ -2901,12 +2706,21 @@ onMounted(async () => {
                   @click="saveProfile"
                   >Salvar meu perfil</v-btn
                 >
-              </section>
-            </v-col>
-            <v-col cols="12" md="6">
-              <section class="settings-panel settings-panel--dark">
-                <p class="section-kicker">Dados da barbearia</p>
-                <h2>Informações gerais</h2>
+              </div>
+            </section>
+          </v-col>
+          <v-col cols="12" md="6">
+            <section class="panel panel--form panel--fill">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-storefront-outline"
+                /></span>
+                <div>
+                  <h2>Dados da barbearia</h2>
+                  <p>Nome, fuso e regras de agendamento</p>
+                </div>
+              </header>
+              <div class="panel-fields">
                 <v-text-field
                   v-model="settingsForm.name"
                   label="Nome da barbearia"
@@ -2918,55 +2732,163 @@ onMounted(async () => {
                   label="Fuso horário"
                   variant="outlined"
                 />
-                <v-row>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="settingsForm.no_show_grace_minutes"
-                      label="Tolerância de atraso (min)"
-                      type="number"
-                      variant="outlined"
-                  /></v-col>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="settingsForm.booking_window_days"
-                      label="Dias para agendar"
-                      type="number"
-                      variant="outlined"
-                  /></v-col>
-                </v-row>
-                <v-row>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="settingsForm.min_cancellation_notice_minutes"
-                      label="Aviso para cancelar (min)"
-                      type="number"
-                      variant="outlined"
-                  /></v-col>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="settingsForm.slot_granularity_minutes"
-                      label="Intervalo (min)"
-                      type="number"
-                      variant="outlined"
-                  /></v-col>
-                </v-row>
+                <div class="panel-fields-row panel-fields-row--wide">
+                  <v-text-field
+                    v-model="settingsForm.no_show_grace_minutes"
+                    label="Tolerância de atraso (min)"
+                    type="number"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="settingsForm.booking_window_days"
+                    label="Dias para agendar"
+                    type="number"
+                    variant="outlined"
+                  />
+                </div>
+                <div class="panel-fields-row panel-fields-row--wide">
+                  <v-text-field
+                    v-model="settingsForm.min_cancellation_notice_minutes"
+                    label="Aviso para cancelar (min)"
+                    type="number"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="settingsForm.slot_granularity_minutes"
+                    label="Intervalo (min)"
+                    type="number"
+                    variant="outlined"
+                  />
+                </div>
                 <v-btn
                   class="save-button"
                   :loading="savingSettings"
                   @click="saveShopSettings"
                   >Salvar dados da barbearia</v-btn
                 >
-              </section>
-            </v-col>
-          </v-row>
-        </v-col>
+              </div>
+            </section>
+          </v-col>
+        </template>
 
-        <v-col v-if="adminSection === 'exceptions'" cols="12">
-          <v-row>
-            <v-col cols="12" md="6">
-              <section class="settings-panel">
-                <p class="section-kicker">Exceções de calendário</p>
-                <h2>Feriados e dias especiais</h2>
+        <template v-if="adminSection === 'exceptions'">
+          <v-col cols="12" lg="8">
+            <section class="panel">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-calendar-alert-outline"
+                /></span>
+                <div>
+                  <h2>Exceções da agenda</h2>
+                  <p>Datas e horários fora da rotina</p>
+                </div>
+              </header>
+              <h3 class="panel-subtitle">Feriados e dias especiais</h3>
+              <p v-if="!specialDates.length" class="panel-empty">
+                Nenhuma data especial cadastrada.
+              </p>
+              <div v-else class="panel-list">
+                <article
+                  v-for="item in specialDates"
+                  :key="item.id"
+                  class="list-card"
+                >
+                  <span class="list-card-avatar" aria-hidden="true"
+                    ><v-icon icon="mdi-calendar-star" size="18"
+                  /></span>
+                  <div class="list-card-main">
+                    <strong>{{ formatDateLabel(item.date) }}</strong>
+                    <span>{{
+                      [
+                        item.label,
+                        item.is_closed
+                          ? "Fechado"
+                          : `${item.custom_open_time?.slice(0, 5)} às ${item.custom_close_time?.slice(0, 5)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")
+                    }}</span>
+                  </div>
+                  <div class="list-card-actions">
+                    <button
+                      class="icon-action"
+                      type="button"
+                      :aria-label="`Remover data especial de ${formatDateLabel(item.date)}`"
+                      @click="removeSpecialDate(item)"
+                    >
+                      <v-icon icon="mdi-delete-outline" size="18" />
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <h3 class="panel-subtitle">Horários bloqueados</h3>
+              <p v-if="!blockedSlots.length" class="panel-empty">
+                Nenhum horário bloqueado.
+              </p>
+              <div v-else class="panel-list">
+                <article
+                  v-for="item in blockedSlots"
+                  :key="item.id"
+                  class="list-card"
+                >
+                  <span class="list-card-avatar" aria-hidden="true"
+                    ><v-icon icon="mdi-lock-outline" size="18"
+                  /></span>
+                  <div class="list-card-main">
+                    <strong
+                      >{{ formatDateLabel(item.date) }} ·
+                      {{ formatTime(item.start_time) }}–{{
+                        formatTime(item.end_time)
+                      }}</strong
+                    >
+                    <span>{{ item.reason || "Indisponibilidade manual" }}</span>
+                  </div>
+                  <div class="list-card-actions">
+                    <button
+                      class="icon-action"
+                      type="button"
+                      :aria-label="`Remover bloqueio de ${formatDateLabel(item.date)}`"
+                      @click="removeBlockedSlot(item)"
+                    >
+                      <v-icon icon="mdi-delete-outline" size="18" />
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </v-col>
+          <v-col cols="12" lg="4">
+            <section class="panel panel--form panel--sticky">
+              <header class="panel-heading">
+                <span class="panel-icon"
+                  ><v-icon icon="mdi-calendar-plus-outline"
+                /></span>
+                <div>
+                  <h2>Nova exceção</h2>
+                  <p>Feche um dia ou bloqueie um horário</p>
+                </div>
+              </header>
+              <div
+                class="segmented exception-mode"
+                role="group"
+                aria-label="Tipo de exceção"
+              >
+                <button
+                  type="button"
+                  :aria-pressed="exceptionMode === 'day'"
+                  @click="exceptionMode = 'day'"
+                >
+                  Dia especial
+                </button>
+                <button
+                  type="button"
+                  :aria-pressed="exceptionMode === 'slot'"
+                  @click="exceptionMode = 'slot'"
+                >
+                  Bloquear horário
+                </button>
+              </div>
+              <div v-if="exceptionMode === 'day'" class="panel-fields">
                 <v-text-field
                   v-model="specialDateForm.date"
                   label="Data"
@@ -2985,80 +2907,48 @@ onMounted(async () => {
                   color="steel-blue"
                   hide-details
                 />
-                <v-row v-if="!specialDateForm.is_closed">
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="specialDateForm.custom_open_time"
-                      label="Abertura"
-                      type="time"
-                      variant="outlined"
-                  /></v-col>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="specialDateForm.custom_close_time"
-                      label="Fechamento"
-                      type="time"
-                      variant="outlined"
-                  /></v-col>
-                </v-row>
+                <div class="panel-fields-row" v-if="!specialDateForm.is_closed">
+                  <v-text-field
+                    v-model="specialDateForm.custom_open_time"
+                    label="Abertura"
+                    type="time"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="specialDateForm.custom_close_time"
+                    label="Fechamento"
+                    type="time"
+                    variant="outlined"
+                  />
+                </div>
                 <v-btn
                   class="save-button"
                   :loading="savingException"
                   @click="createSpecialDate"
                   >Adicionar exceção</v-btn
                 >
-                <div v-if="!specialDates.length" class="empty-state">
-                  Nenhuma data especial cadastrada.
-                </div>
-                <div
-                  v-for="item in specialDates"
-                  :key="item.id"
-                  class="exception-row"
-                >
-                  <div>
-                    <strong>{{ formatDateLabel(item.date) }}</strong
-                    ><span>{{
-                      item.label ||
-                      (item.is_closed
-                        ? "Fechado"
-                        : `${item.custom_open_time?.slice(0, 5)} às ${item.custom_close_time?.slice(0, 5)}`)
-                    }}</span>
-                  </div>
-                  <v-btn
-                    variant="text"
-                    size="small"
-                    @click="removeSpecialDate(item)"
-                    >Remover</v-btn
-                  >
-                </div>
-              </section>
-            </v-col>
-            <v-col cols="12" md="6">
-              <section class="settings-panel settings-panel--dark">
-                <p class="section-kicker">Indisponibilidade pontual</p>
-                <h2>Bloquear horário</h2>
+              </div>
+              <div v-else class="panel-fields">
                 <v-text-field
                   v-model="blockedSlotForm.date"
                   label="Data"
                   type="date"
                   variant="outlined"
                 />
-                <v-row>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="blockedSlotForm.start_time"
-                      label="Início"
-                      type="time"
-                      variant="outlined"
-                  /></v-col>
-                  <v-col cols="6"
-                    ><v-text-field
-                      v-model="blockedSlotForm.end_time"
-                      label="Fim"
-                      type="time"
-                      variant="outlined"
-                  /></v-col>
-                </v-row>
+                <div class="panel-fields-row">
+                  <v-text-field
+                    v-model="blockedSlotForm.start_time"
+                    label="Início"
+                    type="time"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="blockedSlotForm.end_time"
+                    label="Fim"
+                    type="time"
+                    variant="outlined"
+                  />
+                </div>
                 <v-text-field
                   v-model="blockedSlotForm.reason"
                   label="Motivo (opcional)"
@@ -3070,35 +2960,10 @@ onMounted(async () => {
                   @click="createBlockedSlot"
                   >Bloquear horário</v-btn
                 >
-                <div v-if="!blockedSlots.length" class="empty-state">
-                  Nenhum horário bloqueado.
-                </div>
-                <div
-                  v-for="item in blockedSlots"
-                  :key="item.id"
-                  class="exception-row"
-                >
-                  <div>
-                    <strong
-                      >{{ formatDateLabel(item.date) }} ·
-                      {{ formatTime(item.start_time) }}–{{
-                        formatTime(item.end_time)
-                      }}</strong
-                    ><span>{{
-                      item.reason || "Indisponibilidade manual"
-                    }}</span>
-                  </div>
-                  <v-btn
-                    variant="text"
-                    size="small"
-                    @click="removeBlockedSlot(item)"
-                    >Remover</v-btn
-                  >
-                </div>
-              </section>
-            </v-col>
-          </v-row>
-        </v-col>
+              </div>
+            </section>
+          </v-col>
+        </template>
       </v-row>
 
       <v-dialog
@@ -3148,16 +3013,28 @@ onMounted(async () => {
               receberá um aviso por e-mail, se tiver um cadastrado:
             </p>
             <ul>
-              <li v-for="appointment in replacementAppointments" :key="appointment.id">
+              <li
+                v-for="appointment in replacementAppointments"
+                :key="appointment.id"
+              >
                 {{ appointment.customer_name }} —
-                {{ formatTime(appointment.start_time) }}–{{ formatTime(appointment.end_time) }}
+                {{ formatTime(appointment.start_time) }}–{{
+                  formatTime(appointment.end_time)
+                }}
               </li>
             </ul>
           </v-card-text>
           <v-card-actions>
-            <v-btn class="modal-cancel-button" variant="text" @click="cancelReplacement">NÃO</v-btn>
+            <v-btn
+              class="modal-cancel-button"
+              variant="text"
+              @click="cancelReplacement"
+              >NÃO</v-btn
+            >
             <v-spacer />
-            <v-btn class="modal-confirm-button" @click="confirmReplacement">SIM</v-btn>
+            <v-btn class="modal-confirm-button" @click="confirmReplacement"
+              >SIM</v-btn
+            >
           </v-card-actions>
         </v-card>
       </v-dialog>
@@ -3180,8 +3057,7 @@ onMounted(async () => {
               <strong>{{ reorderPreview.moved.customer_name }}</strong> será
               movido de
               <strong>{{ reorderPreview.fromTime.slice(0, 5) }}</strong> para
-              <strong>{{ reorderPreview.toTime.slice(0, 5) }}</strong
-              >.
+              <strong>{{ reorderPreview.toTime.slice(0, 5) }}</strong>.
             </p>
             <p v-if="reorderPreview.affected.length">
               Os seguintes clientes também terão seus horários ajustados:
@@ -3194,8 +3070,8 @@ onMounted(async () => {
                 v-for="item in reorderPreview.affected"
                 :key="item.appointment.id"
               >
-                <strong>{{ item.appointment.customer_name }}</strong
-                >: {{ item.fromTime.slice(0, 5) }} →
+                <strong>{{ item.appointment.customer_name }}</strong>:
+                {{ item.fromTime.slice(0, 5) }} →
                 {{ item.toTime.slice(0, 5) }}
               </li>
             </ul>
@@ -3229,7 +3105,10 @@ onMounted(async () => {
           appointmentDialogEditMode = false;
         "
       >
-        <v-card v-if="appointmentDialog" class="appointment-details-dialog appointment-details-dialog--standard">
+        <v-card
+          v-if="appointmentDialog"
+          class="appointment-details-dialog appointment-details-dialog--standard"
+        >
           <v-card-title class="dialog-title-row"
             ><span>{{
               appointmentDialogEditMode
@@ -3381,7 +3260,10 @@ onMounted(async () => {
             ></v-card-actions
           >
         </v-card>
-        <v-card v-else class="appointment-booking-dialog appointment-booking-dialog--standard">
+        <v-card
+          v-else
+          class="appointment-booking-dialog appointment-booking-dialog--standard"
+        >
           <v-card-title class="dialog-title-row"
             ><span>Agendar cliente</span
             ><v-btn
@@ -3394,8 +3276,7 @@ onMounted(async () => {
             ><p class="dialog-helper">
               Selecione o cliente e os serviços para o horário escolhido.
             </p>
-            <CustomerSelect
-              v-model="dialogCustomerId" /><v-select
+            <CustomerSelect v-model="dialogCustomerId" /><v-select
               v-model="dialogServiceIds"
               label="Serviços"
               :items="activeServices()"
@@ -3404,18 +3285,28 @@ onMounted(async () => {
               multiple
               chips
               variant="outlined"
-              @update:model-value="loadDialogSlots" /><v-text-field
-              :model-value="`${formatDateLabel(dialogDate)}${dialogSlot ? ` · ${dialogSlot}` : ''}`"
-              label="Horário selecionado"
+              @update:model-value="loadDialogSlots" /><v-select
+              v-model="dialogSlot"
+              :label="`Horário em ${formatDateLabel(dialogDate)}`"
+              :items="dialogSlots"
               prepend-inner-icon="mdi-clock-outline"
+              no-data-text="Nenhum horário livre"
               variant="outlined"
-              readonly /><v-textarea
+              hide-details
+              @update:model-value="dialogSlotNotice = ''" />
+            <p v-if="dialogSlotNotice" class="dialog-notice" role="alert">
+              {{ dialogSlotNotice }}
+            </p>
+            <v-textarea
               v-model="dialogNotes"
               label="Observações"
               rows="3"
               variant="outlined" /></v-card-text
           ><v-card-actions
-            ><v-btn class="modal-cancel-button" variant="text" @click="appointmentDialogOpen = false"
+            ><v-btn
+              class="modal-cancel-button"
+              variant="text"
+              @click="appointmentDialogOpen = false"
               >Cancelar</v-btn
             ><v-btn
               class="save-button"
@@ -3450,8 +3341,8 @@ onMounted(async () => {
             <strong>{{
               formatTime(reschedulePreview.appointment.start_time)
             }}</strong>
-            para <strong>{{ reschedulePreview.time }}</strong
-            >? O sistema validará disponibilidade, duração e conflitos antes de
+            para <strong>{{ reschedulePreview.time }}</strong>? O sistema
+            validará disponibilidade, duração e conflitos antes de
             salvar.</v-card-text
           >
           <v-card-actions
@@ -3498,8 +3389,7 @@ onMounted(async () => {
                 customer.full_name.trim().charAt(0).toUpperCase()
               }}</span>
               <div>
-                <strong>{{ customer.full_name }}</strong
-                ><small>{{
+                <strong>{{ customer.full_name }}</strong><small>{{
                   customer.email || customer.phone || "Sem contato cadastrado"
                 }}</small>
               </div>
@@ -3510,7 +3400,10 @@ onMounted(async () => {
                 >Agendar</v-btn
               >
             </div>
-            <p v-if="!customers.length && !loadingCustomers" class="dialog-helper">
+            <p
+              v-if="!customers.length && !loadingCustomers"
+              class="dialog-helper"
+            >
               Nenhum cliente encontrado.
             </p>
             <v-btn
@@ -3558,21 +3451,11 @@ onMounted(async () => {
   max-width: 1180px;
 }
 .admin-intro,
-.section-heading,
-.service-row,
-.day-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
 .admin-intro {
   align-items: flex-start;
   margin-bottom: 32px;
 }
-.admin-intro h1,
-.section-heading h2,
-.form-panel h2 {
+.admin-intro h1 {
   margin: 0;
   color: var(--ink);
   font-family: var(--font-ui);
@@ -3634,135 +3517,6 @@ onMounted(async () => {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.section-heading h2,
-.form-panel h2 {
-  font-size: 2rem;
-  line-height: 1.05;
-}
-.section-heading {
-  margin-bottom: 4px;
-}
-.admin-section,
-.form-panel {
-  border: 1px solid var(--hairline);
-  padding: 24px;
-  background: var(--surface-white-soft);
-  transition: border-color var(--motion-fast);
-}
-.admin-section:hover {
-  border-color: var(--hairline-strong);
-}
-.form-panel {
-  position: sticky;
-  top: 88px;
-  background: var(--navy-deep);
-}
-.form-panel h2 {
-  margin-bottom: 24px;
-  color: var(--paper);
-}
-.form-panel :deep(.v-label),
-.form-panel :deep(input),
-.form-panel :deep(textarea) {
-  color: var(--paper);
-}
-.form-panel :deep(.v-field__outline) {
-  color: var(--surface-paper-outline-strong);
-}
-.settings-panel {
-  height: 100%;
-  border: 1px solid var(--hairline);
-  padding: 24px;
-  background: var(--surface-white-soft);
-}
-.settings-panel h2 {
-  margin: 0 0 24px;
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 2rem;
-  font-weight: 700;
-}
-.settings-panel--dark {
-  background: var(--navy-deep);
-}
-.settings-panel--dark h2 {
-  color: var(--paper);
-}
-.settings-panel--dark :deep(.v-label),
-.settings-panel--dark :deep(input) {
-  color: var(--paper);
-}
-.settings-panel--dark :deep(.v-field__outline) {
-  color: var(--surface-paper-outline-strong);
-}
-.metric-card {
-  min-height: 132px;
-  padding: 20px;
-  border: 1px solid var(--hairline);
-  background: var(--surface-white-soft);
-  transition:
-    border-color var(--motion-fast),
-    transform var(--motion-fast);
-}
-.metric-card:hover {
-  border-color: var(--hairline-strong);
-  transform: translateY(-2px);
-}
-.metric-card--accent {
-  border-color: var(--surface-navy-strong-border);
-  background: var(--surface-steel-blue-soft);
-}
-.metric-card--cancelled {
-  border-color: var(--surface-slate-border);
-  background: var(--surface-slate-soft);
-}
-.metric-card span,
-.metric-card small {
-  display: block;
-  color: var(--slate);
-  font-size: 0.78rem;
-}
-.metric-card strong {
-  display: block;
-  overflow: hidden;
-  margin: 10px 0 8px;
-  color: var(--ink);
-  font-size: clamp(1.3rem, 2vw, 1.8rem);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dashboard-insights {
-  margin-top: 12px;
-}
-.insight-panel {
-  min-height: 220px;
-  padding: 20px;
-  border: 1px solid var(--hairline);
-  background: var(--surface-white-soft);
-}
-.insight-panel--wide {
-  grid-column: 1 / -1;
-  min-height: 240px;
-}
-.insight-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-.insight-heading h2 {
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.55rem;
-  font-weight: 400;
-  line-height: 1.05;
-}
-.insight-heading > .v-icon {
-  color: var(--steel-blue);
 }
 .appointment-status {
   display: inline-flex;
@@ -3859,29 +3613,6 @@ onMounted(async () => {
 .manual-panel {
   height: 100%;
 }
-.manual-panel-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-.manual-panel-heading h2 {
-  margin: 0;
-  color: var(--color-paper);
-  font-size: 1.55rem;
-}
-.manual-panel-heading .section-kicker {
-  margin: 0 0 3px;
-}
-.manual-panel-icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--color-action);
-  color: #fff;
-}
 .manual-panel .section-kicker {
   color: var(--steel-blue);
 }
@@ -3915,89 +3646,20 @@ onMounted(async () => {
   min-height: 48px;
   font-size: 0.78rem;
 }
-.admin-section + .admin-section {
-  margin-top: 24px;
-}
 .loading-line {
   margin: 24px 0;
-}
-.service-row,
-.day-row {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--hairline);
-  transition: background-color var(--motion-fast);
-}
-.service-row:hover,
-.day-row:hover {
-  background: var(--surface-steel-blue-soft);
-}
-.service-row:last-child {
-  border-bottom: 0;
-}
-.service-row strong,
-.service-row span {
-  display: block;
-}
-.service-row span {
-  margin-top: 5px;
-  color: var(--slate);
-  font-size: 0.82rem;
-}
-.service-row--inactive {
-  opacity: 0.58;
 }
 .customer-search {
   margin: 24px 0 8px;
 }
-.customer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--hairline);
-  transition: background-color var(--motion-fast);
-}
-.customer-row:hover {
-  background: var(--surface-steel-blue-soft);
-}
-.customer-row:last-child {
-  border-bottom: 0;
-}
-.customer-row strong,
-.customer-row span {
-  display: block;
-}
-.customer-row span {
-  margin-top: 5px;
-  color: var(--slate);
-  font-size: 0.82rem;
-}
-.customer-row--inactive {
-  opacity: 0.58;
-}
-.row-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.row-actions :deep(.v-chip) {
-  border-radius: 4px;
-}
 .day-label {
   padding-top: 12px;
-}
-.day-period :deep(.v-checkbox) {
-  min-width: 92px;
-}
-.day-period :deep(.v-input) {
-  max-width: 120px;
 }
 .save-button {
   min-height: 46px;
   margin-top: 20px;
   border-radius: var(--radius-sm) !important;
-  background: var(--steel-blue) !important;
+  background: var(--color-action) !important;
   color: var(--paper) !important;
   text-transform: none;
   transition:
@@ -4005,7 +3667,7 @@ onMounted(async () => {
     background-color var(--motion-fast);
 }
 .save-button:hover {
-  background: var(--color-steel-blue-hover) !important;
+  background: var(--color-action-hover) !important;
 }
 .save-button:active {
   transform: scale(0.98);
@@ -4017,32 +3679,6 @@ onMounted(async () => {
 .empty-state {
   padding: 32px 0;
   color: var(--slate);
-}
-.exception-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--hairline);
-}
-.exception-row:last-child {
-  border-bottom: 0;
-}
-.exception-row strong,
-.exception-row span {
-  display: block;
-}
-.exception-row span {
-  margin-top: 4px;
-  color: var(--slate);
-  font-size: 0.8rem;
-}
-.settings-panel--dark .exception-row {
-  border-color: var(--hairline-dark);
-}
-.settings-panel--dark .exception-row strong {
-  color: var(--paper);
 }
 .confirmation-dialog {
   border: 1px solid var(--hairline) !important;
@@ -4062,21 +3698,16 @@ onMounted(async () => {
 /* Painel premium: navegação lateral no desktop e superfície escura consistente. */
 .admin-content {
   min-height: calc(100dvh - 64px);
-  background: var(--color-ink);
+  background: #060b1c;
   color: var(--color-paper);
 }
 .admin-container {
   max-width: 1440px;
 }
-.admin-intro h1,
-.section-heading h2,
-.form-panel h2,
-.settings-panel h2 {
+.admin-intro h1 {
   color: var(--color-paper);
 }
-.admin-intro p:not(.section-kicker),
-.metric-card span,
-.metric-card small {
+.admin-intro p:not(.section-kicker) {
   color: var(--color-slate);
 }
 .admin-navigation {
@@ -4098,122 +3729,9 @@ onMounted(async () => {
   color: var(--color-paper);
   background: rgba(var(--color-steel-blue-rgb), 0.16);
 }
-.admin-section,
-.metric-card,
-.insight-panel,
-.settings-panel {
-  background: var(--color-navy-deep);
-  border-color: rgba(var(--color-slate-rgb), 0.24);
-}
-.admin-section:hover,
-.metric-card:hover {
-  border-color: rgba(var(--color-steel-blue-rgb), 0.6);
-}
-.dashboard-toolbar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 16px;
-}
-.dashboard-toolbar h2 {
-  margin: 0;
-  color: var(--color-paper);
-  font-family: var(--font-display);
-  font-size: 2rem;
-  font-weight: 400;
-  line-height: 1;
-}
-.period-toggle {
-  border: 1px solid rgba(var(--color-slate-rgb), 0.28);
-  background: var(--color-navy-deep);
-}
-.period-toggle :deep(.v-btn) {
-  min-height: 40px;
-  color: var(--color-slate);
-  text-transform: none;
-}
-.period-toggle :deep(.v-btn--active) {
-  background: var(--color-action);
-  color: var(--color-paper);
-}
-.metric-card strong,
-.insight-heading h2 {
-  color: var(--color-paper);
-}
-.metric-card--accent {
-  background: rgba(var(--color-steel-blue-rgb), 0.16);
-}
-.metric-card--cancelled {
-  background: rgba(var(--color-slate-rgb), 0.12);
-}
-.service-row:hover,
-.customer-row:hover,
-.day-row:hover {
-  background: rgba(var(--color-steel-blue-rgb), 0.1);
-}
-.service-row strong,
-.customer-row strong,
-.day-row strong,
-.exception-row strong {
-  color: var(--color-paper);
-}
-.service-row span,
-.customer-row span,
-.exception-row span {
-  color: var(--color-slate);
-}
-.manual-panel :deep(.v-field),
-.settings-panel--dark :deep(.v-field) {
-  background: rgba(var(--color-ink-rgb), 0.34);
-}
 .manual-panel :deep(input),
-.manual-panel :deep(.v-label),
-.settings-panel--dark :deep(input),
-.settings-panel--dark :deep(.v-label) {
+.manual-panel :deep(.v-label) {
   color: var(--color-paper);
-}
-.insight-panel--wide {
-  background: var(--color-navy-deep);
-}
-.upcoming-panel {
-  margin-top: 12px;
-  padding: 20px;
-  border: 1px solid rgba(var(--color-slate-rgb), 0.24);
-  background: var(--color-navy-deep);
-}
-.upcoming-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 0;
-  border-top: 1px solid rgba(var(--color-paper-rgb), 0.12);
-}
-.upcoming-time {
-  color: var(--color-steel-blue);
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-.upcoming-main strong,
-.upcoming-main span {
-  display: block;
-}
-.upcoming-main strong {
-  color: var(--color-paper);
-  font-size: 0.9rem;
-}
-.upcoming-main span {
-  margin-top: 4px;
-  overflow: hidden;
-  color: var(--color-slate);
-  font-size: 0.78rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.upcoming-price {
-  color: var(--color-paper);
-  font-size: 0.85rem;
 }
 
 @media (min-width: 961px) {
@@ -4269,7 +3787,6 @@ onMounted(async () => {
 
 :global(.appointment-booking-dialog--standard .v-select .v-field),
 :global(.appointment-booking-dialog--standard .v-textarea .v-field) {
-  border: 1px solid rgba(148, 163, 184, 0.42) !important;
   border-radius: 10px !important;
   background: #0b1424 !important;
 }
@@ -4285,21 +3802,6 @@ onMounted(async () => {
 :global(.appointment-booking-dialog--standard textarea) {
   color: #f8fafc !important;
 }
-
-@media (max-width: 960px) {
-  .admin-section,
-  .form-panel,
-  .metric-card,
-  .insight-panel,
-  .settings-panel {
-    background: var(--color-navy-deep);
-  }
-}
-@media (max-width: 960px) {
-  .form-panel {
-    position: static;
-  }
-}
 @media (max-width: 600px) {
   .admin-intro {
     margin-bottom: 24px;
@@ -4307,173 +3809,14 @@ onMounted(async () => {
   .admin-intro h1 {
     font-size: 2.25rem;
   }
-  .admin-section,
-  .form-panel,
-  .insight-panel {
-    padding: 18px;
-  }
-  .dashboard-toolbar {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .dashboard-toolbar h2 {
-    font-size: 1.75rem;
-  }
-  .period-toggle {
-    width: 100%;
-  }
-  .period-toggle :deep(.v-btn) {
-    flex: 1;
-    min-width: 0;
-    padding-inline: 6px;
-    font-size: 0.74rem;
-  }
-  .service-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .row-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-  .insight-panel--wide {
-    grid-column: auto;
-  }
 }
 
-/* Refinamento dos blocos de gestão: leitura rápida, estados claros e toque confortável. */
-.service-row,
-.customer-row,
-.day-row,
-.exception-row {
-  margin: 8px 0;
-  padding: 16px;
-  border: 1px solid rgba(var(--color-slate-rgb), 0.18);
-  border-radius: var(--radius-sm);
-  background: rgba(var(--color-ink-rgb), 0.2);
-}
-.service-row:last-child,
-.customer-row:last-child,
-.day-row:last-child,
-.exception-row:last-child {
-  border-bottom: 1px solid rgba(var(--color-slate-rgb), 0.18);
-}
-.service-row:hover,
-.customer-row:hover,
-.day-row:hover,
-.exception-row:hover {
-  border-color: rgba(var(--color-steel-blue-rgb), 0.55);
-  background: rgba(var(--color-steel-blue-rgb), 0.1);
-}
-.service-row--inactive,
-.customer-row--inactive {
-  opacity: 0.58;
-}
-.service-row strong,
-.customer-row strong {
-  font-size: 0.96rem;
-  letter-spacing: 0.01em;
-}
-.service-row span,
-.customer-row span {
-  color: var(--color-slate);
-}
-.row-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.row-actions :deep(.v-btn) {
-  min-height: 40px;
-  border-radius: var(--radius-sm);
-  color: var(--color-paper);
-  text-transform: none;
-}
-.row-actions :deep(.v-chip) {
-  border-color: rgba(var(--color-steel-blue-rgb), 0.58);
-  color: var(--color-steel-blue);
-}
 .day-label {
   color: var(--color-paper);
   font-size: 0.9rem;
 }
 .day-period {
-  padding: 8px;
-  border: 1px solid rgba(var(--color-slate-rgb), 0.16);
-  border-radius: var(--radius-sm);
-  background: rgba(var(--color-navy-deep-rgb), 0.5);
-}
-.settings-panel,
-.form-panel {
-  box-shadow: 0 12px 30px rgba(var(--color-ink-rgb), 0.18);
-}
-.settings-panel .v-btn,
-.form-panel .v-btn {
-  min-height: 44px;
-}
-.settings-panel {
-  display: flex;
-  min-height: 100%;
-  flex-direction: column;
-  padding: 28px;
-}
-.settings-panel h2 {
-  margin-bottom: 28px;
-}
-.settings-panel > .v-text-field {
-  margin-bottom: 8px;
-}
-.settings-panel > .v-row {
-  margin: 0 -6px;
-}
-.settings-panel > .v-row > .v-col {
-  padding: 0 6px;
-}
-.settings-panel > .v-btn {
-  align-self: flex-start;
-  min-width: 210px;
-  margin-top: auto;
-}
-.settings-panel :deep(.v-field) {
-  min-height: 54px;
-  border-radius: var(--radius-btn);
-}
-.settings-panel :deep(.v-field__input) {
-  min-height: 52px;
-}
-.settings-panel :deep(.v-label) {
-  font-size: 0.82rem;
-}
-.settings-panel :deep(.v-messages) {
-  min-height: 18px;
-}
-.settings-panel--dark :deep(.v-field) {
-  background: rgba(var(--color-ink-rgb), 0.28);
-}
-.exception-row {
-  align-items: flex-start;
-}
-.exception-row .v-btn {
-  flex: 0 0 auto;
-  min-height: 40px;
-  color: var(--color-slate);
-  text-transform: none;
-}
-@media (max-width: 600px) {
-  .service-row,
-  .customer-row,
-  .exception-row {
-    margin: 8px 0;
-    padding: 14px;
-  }
-  .row-actions {
-    justify-content: flex-start;
-  }
-  .exception-row {
-    flex-direction: column;
-  }
-  .exception-row .v-btn {
-    align-self: flex-start;
-  }
+  padding: 0;
 }
 /* Calendário operacional inspirado na referência visual. */
 .calendar-column {
@@ -4483,10 +3826,6 @@ onMounted(async () => {
 .appointments-list-shell {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(var(--color-slate-rgb), 0.24);
-  border-radius: 12px;
-  padding: 24px;
-  background: linear-gradient(145deg, #111a2b, #0d1524);
 }
 .view-toggle {
   display: inline-flex;
@@ -4701,6 +4040,17 @@ onMounted(async () => {
 }
 .calendar-cell--occupied:hover {
   background: rgba(151, 44, 69, 0.28);
+}
+.calendar-cell--past:not(.calendar-cell--occupied) {
+  background: rgba(5, 9, 18, 0.72);
+}
+.appointment-booking-dialog--standard .dialog-helper {
+  margin-bottom: 18px;
+}
+.dialog-notice {
+  margin: 8px 0 0;
+  color: #ffcf8a;
+  font-size: 0.85rem;
 }
 .calendar-add {
   width: 100%;
@@ -4951,16 +4301,11 @@ onMounted(async () => {
     background: #0a1322;
     border-color: rgba(var(--color-steel-blue-rgb), 0.12);
   }
-  .admin-nav-item--active {
+  .admin-nav-item--active,
+  .admin-nav-item--active:hover {
     background: var(--color-action);
     border-color: rgba(var(--color-steel-blue-rgb), 0.45);
     box-shadow: 0 8px 20px rgba(var(--color-steel-blue-rgb), 0.24);
-  }
-  .calendar-shell,
-  .appointments-list-shell {
-    padding: 18px;
-    border-color: #203867;
-    background: linear-gradient(145deg, #0b1734, #071126);
   }
   .calendar-toolbar {
     align-items: center;
@@ -4973,15 +4318,6 @@ onMounted(async () => {
   }
   .calendar-board {
     min-width: 760px;
-  }
-  .form-panel.manual-panel {
-    border: 1px solid var(--color-steel-blue);
-    border-radius: 12px;
-    background: linear-gradient(160deg, #101d3c, #0a142c);
-    box-shadow: -8px 0 28px rgba(var(--color-steel-blue-rgb), 0.12);
-  }
-  .manual-panel-heading {
-    margin-bottom: 20px;
   }
   .manual-panel .save-button {
     background: var(--color-action) !important;
@@ -5036,9 +4372,6 @@ onMounted(async () => {
   }
   .appointment-list-card {
     min-height: 78px;
-  }
-  .form-panel.manual-panel {
-    min-height: 680px;
   }
 }
 .appointment-list-card {
@@ -5130,7 +4463,6 @@ onMounted(async () => {
 }
 
 @media (max-width: 960px) {
-
   .admin-container {
     width: 100%;
     max-width: none;
@@ -5139,7 +4471,6 @@ onMounted(async () => {
 }
 
 @media (max-width: 600px) {
-
   .admin-intro {
     gap: 12px;
   }
@@ -5147,16 +4478,6 @@ onMounted(async () => {
   .admin-intro h1 {
     max-width: 100%;
     overflow-wrap: anywhere;
-  }
-
-  .settings-panel,
-  .form-panel {
-    padding: 16px;
-  }
-
-  .row-actions {
-    flex-wrap: wrap;
-    justify-content: flex-start;
   }
 }
 
@@ -5171,54 +4492,15 @@ onMounted(async () => {
    corte são 960px (menu lateral vira barra inferior) e 600px (celular).
    Listas usam container queries: respondem ao espaço que têm, não à tela.
    ------------------------------------------------------------------ */
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-  gap: 12px;
-}
-
-.dashboard-insights {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.metric-card {
-  container-type: inline-size;
-}
-
-/* O valor acompanha a largura do cartão, para "R$ 12.345,00" caber em uma linha. */
-.metric-card strong {
-  overflow: visible;
-  font-size: clamp(0.9rem, 16cqi, 1.45rem);
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
-}
-
-.metric-card--accent strong {
-  font-size: 1rem;
-}
-
-@media (max-width: 359px) {
-  .metric-card {
-    padding: 14px;
-  }
-}
-
-.section-heading,
-.insight-heading {
-  flex-wrap: wrap;
-}
 
 .lunch-card {
   display: grid;
   gap: 12px;
   margin-bottom: 16px;
   padding: 16px;
-  border: 1px solid var(--hairline-dark);
-  border-radius: var(--radius-md);
+  border: 1px solid rgba(var(--color-slate-rgb), 0.24);
+  border-radius: 9px;
+  background: rgba(24, 34, 53, 0.92);
 }
 
 .lunch-card .section-note {
@@ -5233,19 +4515,6 @@ onMounted(async () => {
 }
 
 /* Nomes e e-mails longos quebram em vez de alargar a página. */
-.service-row > div:first-child,
-.customer-row > div:first-child,
-.exception-row > div:first-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.upcoming-time small {
-  display: block;
-  color: var(--color-slate);
-  font-size: 0.72rem;
-  font-weight: 400;
-}
 
 .section-note {
   margin: 12px 0 16px;
@@ -5474,10 +4743,13 @@ onMounted(async () => {
 
 .day-row {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  align-items: stretch;
   gap: 10px;
-  margin: 0;
+  padding: 14px;
+  border: 1px solid rgba(var(--color-slate-rgb), 0.24);
+  border-radius: 9px;
+  background: rgba(24, 34, 53, 0.92);
 }
 
 .day-heading {
@@ -5503,8 +4775,7 @@ onMounted(async () => {
 }
 
 /* Formulário de novo agendamento */
-.manual-panel,
-.form-panel {
+.manual-panel {
   scroll-margin-top: 84px;
 }
 
@@ -5609,33 +4880,12 @@ onMounted(async () => {
   .admin-logout-nav {
     display: none;
   }
-
-  .upcoming-row {
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: 10px;
-  }
-
-  .upcoming-row .appointment-status {
-    grid-row: 2;
-    grid-column: 2;
-    justify-self: start;
-  }
 }
 
 @media (max-width: 600px) {
   .admin-content {
     padding-inline: max(12px, env(safe-area-inset-left))
       max(12px, env(safe-area-inset-right));
-  }
-
-  .calendar-shell,
-  .appointments-list-shell {
-    padding: 16px 10px;
-  }
-
-  .customer-row {
-    flex-direction: column;
-    align-items: stretch;
   }
 
   .calendar-toolbar,
@@ -5681,5 +4931,25 @@ onMounted(async () => {
     padding-top: 16px;
     padding-bottom: calc(68px + env(safe-area-inset-bottom));
   }
+}
+
+/* Telas que seguem a base de panel.css */
+.lunch-card .save-button {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 0;
+}
+
+.panel--fill {
+  height: 100%;
+}
+
+.customer-search {
+  margin-bottom: 14px;
+}
+
+.exception-mode {
+  display: flex;
+  margin-bottom: 18px;
 }
 </style>
