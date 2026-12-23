@@ -20,6 +20,10 @@ def validate_timezone(value: str) -> str:
     return value
 
 
+def collapse_spaces(value: object) -> object:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
 Email = Annotated[str, Field(max_length=320, pattern=r"^[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+$")]
 OptionalEmail = Annotated[Email | None, BeforeValidator(blank_to_none)]
 OptionalPhone = Annotated[Annotated[str, Field(max_length=30)] | None, BeforeValidator(blank_to_none)]
@@ -74,6 +78,7 @@ class UserResponse(BaseModel):
     phone: str | None
     role: UserRole
     is_active: bool
+    avatar_id: UUID | None = None
 
 
 class AuthResponse(BaseModel):
@@ -149,8 +154,12 @@ class SettingsResponse(BaseModel):
     updated_at: datetime
 
 
+class ShopResponse(BaseModel):
+    name: str
+
+
 class SettingsUpdate(PatchModel):
-    name: str | None = Field(default=None, min_length=2, max_length=160)
+    name: Annotated[str | None, BeforeValidator(collapse_spaces)] = Field(default=None, min_length=2, max_length=160)
     timezone: Annotated[str, AfterValidator(validate_timezone)] | None = Field(default=None, max_length=64)
     capacity: int | None = Field(default=None, ge=1, le=100)
     booking_window_days: int | None = Field(default=None, ge=0, le=30)
@@ -316,6 +325,7 @@ class AppointmentResponse(BaseModel):
 
 class AdminAppointmentResponse(AppointmentResponse):
     customer_name: str
+    customer_avatar_id: UUID | None = None
     service_names: list[str]
     possible_no_show: bool = False
 

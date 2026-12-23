@@ -4,6 +4,7 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.api.auth import router as auth_router
+from app.api.profile import router as profile_router
 from app.api.services import router as services_router
 from app.api.schedule import router as schedule_router
 from app.api.availability import router as availability_router
@@ -47,6 +48,7 @@ async def security_headers(request: Request, call_next):
 
 
 app.include_router(auth_router)
+app.include_router(profile_router)
 app.include_router(services_router)
 app.include_router(schedule_router)
 app.include_router(availability_router)

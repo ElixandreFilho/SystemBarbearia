@@ -273,7 +273,7 @@ frontend/
 
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| **User** | id (UUID, PK), full_name, email (nullable, unique), phone (nullable, unique), password_hash, role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
+| **User** | id (UUID, PK), full_name, email (nullable, unique), phone (nullable, unique), password_hash, role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
 | **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 2), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
 | **Service** | id, name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
 | **BusinessHours** | id, weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
@@ -283,6 +283,7 @@ frontend/
 | **AppointmentService** | id, appointment_id (FK), service_id (FK), price_cents_snapshot, duration_minutes_snapshot | Snapshot no momento da reserva — editar preço de um serviço não altera agendamentos passados |
 | **Notification** | id, user_id (FK), appointment_id (FK nullable), channel (EMAIL/WEB_PUSH/WHATSAPP), type (enum), status (PENDING/SENT/FAILED), payload (JSONB), sent_at, error_message, created_at | Extensível a novos canais |
 | **PasswordResetToken** | id, user_id (FK), token_hash, expires_at, used_at, created_at | Token nunca guardado em texto puro |
+| **Avatar** | id (UUID, PK), user_id (FK, unique), content_type, data | Foto de perfil opcional; o id muda a cada envio |
 | **RefreshToken** | id, user_id (FK), token_hash, expires_at, revoked_at, replaced_by_id (nullable, self-FK), user_agent, ip_address, created_at | Suporta rotação e detecção de reuso |
 | **AuditLog** | id, actor_user_id (FK), action, entity_type, entity_id, metadata (JSONB), ip_address, created_at | Ações administrativas sensíveis |
 
@@ -294,6 +295,7 @@ frontend/
 User (1) ───────< Appointment >─────── customer_id
 User (1) ───────< Appointment >─────── created_by (admin ou o próprio cliente)
 User (1) ───────< Appointment >─────── cancelled_by
+User (1) ─────── (0..1) Avatar
 User (1) ───────< RefreshToken
 User (1) ───────< PasswordResetToken
 User (1) ───────< Notification
@@ -323,6 +325,12 @@ POST   /api/v1/auth/password-reset/request
 POST   /api/v1/auth/password-reset/confirm
 GET    /api/v1/auth/me
 PATCH  /api/v1/auth/me
+PUT    /api/v1/auth/me/avatar
+DELETE /api/v1/auth/me/avatar
+GET    /api/v1/avatars/{id}
+
+Barbearia (público)
+GET    /api/v1/shop
 
 Catálogo (público autenticado)
 GET    /api/v1/services

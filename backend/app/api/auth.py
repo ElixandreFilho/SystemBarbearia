@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.dependencies import DbSession, get_current_user
 from app.models import PasswordResetToken, RefreshToken, User, UserRole
 from app.notifications import deliver_email
+from app.schedule.booking import load_shop_settings
 from app.schemas import (
     AuthResponse,
     LoginRequest,
@@ -103,12 +104,13 @@ async def register(
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="não foi possível criar a conta") from exc
     if user.email:
+        shop_name = (await load_shop_settings(db)).name
         background.add_task(
             deliver_email,
             user.email,
             "REGISTRATION_CONFIRMED",
-            "Cadastro confirmado | Barbearia",
-            f"<p>Olá, {escape(user.full_name)}.</p><p>Seu cadastro na barbearia foi confirmado.</p>",
+            f"Cadastro confirmado | {shop_name}",
+            f"<p>Olá, {escape(user.full_name)}.</p><p>Seu cadastro em {escape(shop_name)} foi confirmado.</p>",
         )
     set_refresh_cookie(response, raw_refresh)
     return auth_response(user)
@@ -263,12 +265,13 @@ async def request_password_reset(
             )
         )
         await db.commit()
+        shop_name = (await load_shop_settings(db)).name
         reset_url = f"{get_settings().app_base_url}/reset-password?token={raw_token}"
         background.add_task(
             deliver_email,
             user.email,
             "PASSWORD_RESET_REQUESTED",
-            "Redefinição de senha | Barbearia",
+            f"Redefinição de senha | {shop_name}",
             f'<p>Olá, {escape(user.full_name)}.</p><p><a href="{escape(reset_url)}">Redefina sua senha</a>. '
             "O link expira em 30 minutos.</p>",
         )

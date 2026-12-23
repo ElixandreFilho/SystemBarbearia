@@ -47,6 +47,7 @@ async def load_shop_settings(db: AsyncSession) -> BarbershopSettings:
         return settings
     return BarbershopSettings(
         id=1,
+        name="Barbearia",
         timezone=get_settings().barbershop_timezone,
         booking_window_days=2,
         min_cancellation_notice_minutes=60,

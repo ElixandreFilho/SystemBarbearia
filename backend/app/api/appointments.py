@@ -53,9 +53,9 @@ AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def appointment_email_html(customer_name: str, appointment: Appointment, message: str) -> str:
+def appointment_email_html(shop_name: str, customer_name: str, appointment: Appointment, message: str) -> str:
     return f"""<div style=\"font-family:Arial,sans-serif;line-height:1.6;color:#0F1B2E\">
-      <h2>Barbearia</h2>
+      <h2>{escape(shop_name)}</h2>
       <p>Olá, {escape(customer_name)}.</p>
       <p>{escape(message)}</p>
       <p><strong>Data:</strong> {appointment.date.strftime('%d/%m/%Y')}<br>
@@ -66,24 +66,30 @@ def appointment_email_html(customer_name: str, appointment: Appointment, message
 
 
 EMAIL_SUBJECTS = {
-    "APPOINTMENT_CONFIRMED": "Agendamento confirmado | Barbearia",
-    "APPOINTMENT_CANCELLED": "Agendamento cancelado | Barbearia",
-    "APPOINTMENT_RESCHEDULED": "Agendamento remarcado | Barbearia",
+    "APPOINTMENT_CONFIRMED": "Agendamento confirmado",
+    "APPOINTMENT_CANCELLED": "Agendamento cancelado",
+    "APPOINTMENT_RESCHEDULED": "Agendamento remarcado",
 }
 
 
-def notify(
-    background: BackgroundTasks, customer: User | None, appointment: Appointment, event: str, message: str
+async def notify(
+    db: DbSession,
+    background: BackgroundTasks,
+    customer: User | None,
+    appointment: Appointment,
+    event: str,
+    message: str,
 ) -> None:
     """Agenda o aviso ao cliente. Chame somente depois do commit."""
     if customer is None or not customer.email:
         return
+    shop_name = (await load_shop_settings(db)).name
     background.add_task(
         deliver_email,
         customer.email,
         event,
-        EMAIL_SUBJECTS[event],
-        appointment_email_html(customer.full_name, appointment, message),
+        f"{EMAIL_SUBJECTS[event]} | {shop_name}",
+        appointment_email_html(shop_name, customer.full_name, appointment, message),
         {"appointment_id": str(appointment.id)},
     )
 
@@ -134,6 +140,7 @@ async def admin_responses(db: DbSession, appointments: Sequence[Appointment]) ->
         AdminAppointmentResponse(
             **base.model_dump(),
             customer_name=customers[item.customer_id].full_name if item.customer_id in customers else "Cliente removido",
+            customer_avatar_id=customers[item.customer_id].avatar_id if item.customer_id in customers else None,
             service_names=names.get(item.id, []),
             possible_no_show=is_possible_no_show(item, settings),
         )
@@ -289,7 +296,7 @@ async def create_appointment(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="requisição duplicada ou inválida") from exc
-    notify(background, user, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado com sucesso.")
+    await notify(db, background, user, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado com sucesso.")
     return (await customer_responses(db, [appointment]))[0]
 
 
@@ -333,7 +340,7 @@ async def cancel_my_appointment(
     appointment.cancelled_at = datetime.now(UTC)
     appointment.cancelled_by = user.id
     await db.commit()
-    notify(background, user, appointment, "APPOINTMENT_CANCELLED", "Seu agendamento foi cancelado.")
+    await notify(db, background, user, appointment, "APPOINTMENT_CANCELLED", "Seu agendamento foi cancelado.")
 
 
 @router.patch("/{appointment_id}", response_model=AppointmentResponse)
@@ -468,14 +475,17 @@ async def create_admin_appointment(
 
     replaced_customers = await load_customers(db, replacements)
     for item in replacements:
-        notify(
+        await notify(
+            db,
             background,
             replaced_customers.get(item.customer_id),
             item,
             "APPOINTMENT_CANCELLED",
             "A barbearia precisou cancelar este horário. Entre em contato ou escolha um novo horário.",
         )
-    notify(background, customer, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado pela barbearia.")
+    await notify(
+        db, background, customer, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado pela barbearia."
+    )
     return (await customer_responses(db, [appointment]))[0]
 
 
@@ -526,7 +536,8 @@ async def update_admin_appointment(
     await db.commit()
 
     if previous[0] != customer.id:
-        notify(
+        await notify(
+            db,
             background,
             await db.get(User, previous[0]),
             Appointment(
@@ -535,10 +546,17 @@ async def update_admin_appointment(
             "APPOINTMENT_CANCELLED",
             "Seu agendamento foi cancelado pela barbearia.",
         )
-        notify(background, customer, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado pela barbearia.")
+        await notify(
+            db, background, customer, appointment, "APPOINTMENT_CONFIRMED", "Seu horário foi confirmado pela barbearia."
+        )
     elif previous[1:] != (appointment.date, appointment.start_time):
-        notify(
-            background, customer, appointment, "APPOINTMENT_RESCHEDULED", "Seu horário foi remarcado pela barbearia."
+        await notify(
+            db,
+            background,
+            customer,
+            appointment,
+            "APPOINTMENT_RESCHEDULED",
+            "Seu horário foi remarcado pela barbearia.",
         )
     return (await customer_responses(db, [appointment]))[0]
 
@@ -605,7 +623,8 @@ async def reorder_admin_appointments(
     await db.commit()
     customers = await load_customers(db, moved)
     for appointment in moved:
-        notify(
+        await notify(
+            db,
             background,
             customers.get(appointment.customer_id),
             appointment,
@@ -720,8 +739,8 @@ async def admin_cancel_appointment(
     )
     customer = await db.get(User, appointment.customer_id)
     await db.commit()
-    notify(
-        background, customer, appointment, "APPOINTMENT_CANCELLED", "Seu agendamento foi cancelado pela barbearia."
+    await notify(
+        db, background, customer, appointment, "APPOINTMENT_CANCELLED", "Seu agendamento foi cancelado pela barbearia."
     )
     return (await customer_responses(db, [appointment]))[0]
 
