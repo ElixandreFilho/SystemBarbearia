@@ -1,5 +1,9 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'
 
+export function avatarUrl(avatarId: string): string {
+  return `${API_BASE_URL}/avatars/${avatarId}`
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
@@ -48,7 +52,7 @@ export function setSessionRenewer(renewer: SessionRenewer) {
 
 async function send(path: string, options: RequestInit, accessToken?: string): Promise<Response> {
   const headers = new Headers(options.headers)
-  headers.set('Content-Type', 'application/json')
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   try {
     return await fetch(`${API_BASE_URL}${path}`, { ...options, headers, credentials: 'include' })

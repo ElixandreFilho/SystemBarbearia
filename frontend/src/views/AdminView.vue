@@ -12,12 +12,15 @@ import { useDisplay } from "vuetify";
 
 import { apiRequest } from "../services/api";
 import { useAuthStore } from "../stores/auth";
-import type { User } from "../types/auth";
+import { useShopStore } from "../stores/shop";
 import { useAutoDismiss } from "../composables/useAutoDismiss";
 import AdminDashboard from "../components/AdminDashboard.vue";
 import AppToast from "../components/AppToast.vue";
 import CustomerSelect from "../components/CustomerSelect.vue";
 import PasswordField from "../components/PasswordField.vue";
+import PersonDialog, { type Person } from "../components/PersonDialog.vue";
+import ProfileForm from "../components/ProfileForm.vue";
+import UserAvatar from "../components/UserAvatar.vue";
 import {
   addDays,
   errorText,
@@ -68,12 +71,14 @@ interface Customer {
   email: string | null;
   phone: string | null;
   is_active: boolean;
+  avatar_id: string | null;
 }
 
 interface AdminAppointment {
   id: string;
   customer_id: string;
   customer_name: string;
+  customer_avatar_id: string | null;
   service_names: string[];
   service_ids: string[];
   date: string;
@@ -120,6 +125,7 @@ interface DayForm {
 
 const router = useRouter();
 const auth = useAuthStore();
+const shop = useShopStore();
 const services = ref<Service[]>([]);
 const customers = ref<Customer[]>([]);
 const appointments = ref<AdminAppointment[]>([]);
@@ -174,15 +180,7 @@ const settingsForm = ref({
 });
 const lunchForm = ref({ enabled: true, start: "12:00", end: "14:00" });
 const savingLunch = ref(false);
-const profileForm = ref({
-  full_name: auth.user?.full_name ?? "",
-  email: auth.user?.email ?? "",
-  phone: auth.user?.phone ?? "",
-  password: "",
-  current_password: "",
-});
 const savingSettings = ref(false);
-const savingProfile = ref(false);
 const savingCustomer = ref(false);
 const customerSearch = ref("");
 const CUSTOMERS_PAGE = 50;
@@ -1685,6 +1683,8 @@ async function saveShopSettings() {
       token(),
     );
     shopSettings.value = saved;
+    settingsForm.value.name = saved.name;
+    shop.setName(saved.name);
     successMessage.value = "Dados da barbearia atualizados.";
   } catch (error) {
     errorMessage.value = errorText(
@@ -1696,34 +1696,29 @@ async function saveShopSettings() {
   }
 }
 
-async function saveProfile() {
-  savingProfile.value = true;
+const personPreview = ref<Person | null>(null);
+
+/** O agendamento traz nome e foto; o contato é buscado ao abrir. */
+async function showAppointmentCustomer(appointment: AdminAppointment) {
+  const id = appointment.customer_id;
+  personPreview.value = {
+    id,
+    full_name: appointment.customer_name,
+    avatar_id: appointment.customer_avatar_id,
+  };
   try {
-    const payload: Record<string, string | null> = {
-      full_name: profileForm.value.full_name.trim(),
-      email: profileForm.value.email.trim() || null,
-      phone: profileForm.value.phone.trim() || null,
-    };
-    if (profileForm.value.password)
-      payload.password = profileForm.value.password;
-    if (profileForm.value.current_password)
-      payload.current_password = profileForm.value.current_password;
-    const updated = await apiRequest<User>(
-      "/auth/me",
-      { method: "PATCH", body: JSON.stringify(payload) },
+    const customer = await apiRequest<Customer>(
+      `/admin/customers/${id}`,
+      {},
       token(),
     );
-    auth.user = updated;
-    profileForm.value.password = "";
-    profileForm.value.current_password = "";
-    successMessage.value = "Perfil atualizado.";
+    if (personPreview.value?.id === id) personPreview.value = customer;
   } catch (error) {
+    if (personPreview.value?.id === id) personPreview.value = null;
     errorMessage.value = errorText(
       error,
-      "Não foi possível atualizar o perfil.",
+      "Não foi possível abrir o perfil do cliente.",
     );
-  } finally {
-    savingProfile.value = false;
   }
 }
 
@@ -1757,6 +1752,10 @@ onMounted(async () => {
       </header>
 
       <nav class="admin-navigation" aria-label="Navegação administrativa">
+        <div class="admin-brand">
+          <strong>{{ shop.name }}</strong>
+          <span>Sistema de Gestão</span>
+        </div>
         <button
           v-for="item in primaryNavItems"
           :key="item.key"
@@ -2150,11 +2149,13 @@ onMounted(async () => {
                     swipeOffset = 0;
                   "
                 >
-                  <div class="appointment-list-avatar">
-                    <span>{{
-                      appointment.customer_name.trim().charAt(0).toUpperCase()
-                    }}</span>
-                  </div>
+                  <UserAvatar
+                    class="appointment-list-avatar"
+                    :name="appointment.customer_name"
+                    :avatar-id="appointment.customer_avatar_id"
+                    :action="`Ver perfil de ${appointment.customer_name}`"
+                    @click="showAppointmentCustomer(appointment)"
+                  />
                   <div class="appointment-list-person">
                     <strong>{{ appointment.customer_name }}</strong><small>{{
                       formatMoney(appointment.total_price_cents)
@@ -2669,9 +2670,13 @@ onMounted(async () => {
                   class="list-card"
                   :class="{ 'list-card--inactive': !customer.is_active }"
                 >
-                  <span class="list-card-avatar" aria-hidden="true">{{
-                    customer.full_name.charAt(0).toUpperCase()
-                  }}</span>
+                  <UserAvatar
+                    class="list-card-avatar"
+                    :name="customer.full_name"
+                    :avatar-id="customer.avatar_id"
+                    :action="`Ver perfil de ${customer.full_name}`"
+                    @click="personPreview = customer"
+                  />
                   <div class="list-card-main">
                     <strong>{{ customer.full_name }}</strong>
                     <span>{{
@@ -2818,45 +2823,12 @@ onMounted(async () => {
                 </div>
               </header>
               <div class="panel-fields">
-                <v-text-field
-                  v-model="profileForm.full_name"
-                  label="Nome completo"
+                <ProfileForm
                   variant="outlined"
+                  @saved="successMessage = $event"
+                  @photo-saved="successMessage = $event"
+                  @failed="errorMessage = $event"
                 />
-                <v-text-field
-                  v-model="profileForm.email"
-                  label="E-mail"
-                  type="email"
-                  variant="outlined"
-                />
-                <v-text-field
-                  v-model="profileForm.phone"
-                  label="Telefone"
-                  type="tel"
-                  variant="outlined"
-                />
-                <PasswordField
-                  v-model="profileForm.password"
-                  label="Nova senha (opcional)"
-                  autocomplete="new-password"
-                  hint="Deixe em branco para manter a senha atual."
-                  persistent-hint
-                  variant="outlined"
-                />
-                <PasswordField
-                  v-model="profileForm.current_password"
-                  label="Senha atual"
-                  autocomplete="current-password"
-                  hint="Necessária para trocar e-mail, telefone ou senha."
-                  persistent-hint
-                  variant="outlined"
-                />
-                <v-btn
-                  class="save-button"
-                  :loading="savingProfile"
-                  @click="saveProfile"
-                  >Salvar meu perfil</v-btn
-                >
               </div>
             </section>
           </v-col>
@@ -3342,9 +3314,13 @@ onMounted(async () => {
           /></v-card-text>
           <v-card-text v-else>
             <div class="appointment-detail-person">
-              <span class="detail-avatar">{{
-                appointmentDialog.customer_name.trim().charAt(0).toUpperCase()
-              }}</span>
+              <UserAvatar
+                class="detail-avatar"
+                :name="appointmentDialog.customer_name"
+                :avatar-id="appointmentDialog.customer_avatar_id"
+                :action="`Ver perfil de ${appointmentDialog.customer_name}`"
+                @click="showAppointmentCustomer(appointmentDialog)"
+              />
               <div>
                 <h3>{{ appointmentDialog.customer_name }}</h3>
                 <span>Cliente da barbearia</span>
@@ -3585,9 +3561,13 @@ onMounted(async () => {
               :key="customer.id"
               class="client-list-row"
             >
-              <span class="client-avatar" aria-hidden="true">{{
-                customer.full_name.trim().charAt(0).toUpperCase()
-              }}</span>
+              <UserAvatar
+                class="client-avatar"
+                :name="customer.full_name"
+                :avatar-id="customer.avatar_id"
+                :action="`Ver perfil de ${customer.full_name}`"
+                @click="personPreview = customer"
+              />
               <div>
                 <strong>{{ customer.full_name }}</strong><small>{{
                   customer.email || customer.phone || "Sem contato cadastrado"
@@ -3637,6 +3617,7 @@ onMounted(async () => {
           </v-list>
         </v-card>
       </v-bottom-sheet>
+      <PersonDialog :person="personPreview" @close="personPreview = null" />
     </v-container>
   </main>
 </template>
@@ -3894,12 +3875,8 @@ onMounted(async () => {
   background: var(--color-navy-deep);
   border-color: rgba(var(--color-slate-rgb), 0.22);
 }
-.admin-navigation::before {
-  content: "Sistema Barbearia";
+.admin-brand {
   display: none;
-  color: var(--color-paper);
-  font-family: var(--font-display);
-  font-size: 1.25rem;
 }
 .admin-nav-item {
   color: var(--color-paper);
@@ -3932,15 +3909,6 @@ onMounted(async () => {
     padding: 18px 12px;
     border-width: 0 1px 0 0;
     background: var(--color-navy-deep);
-  }
-  .admin-navigation::before {
-    content: "BarberShop";
-    display: block;
-    margin: 2px 14px 22px;
-    color: #f8fafc;
-    font-family: var(--font-ui);
-    font-size: 1.2rem;
-    font-weight: 700;
   }
   .admin-nav-item {
     justify-content: flex-start;
@@ -4320,12 +4288,6 @@ onMounted(async () => {
 .calendar-appointment[draggable="true"]:active {
   cursor: grabbing;
 }
-.dialog-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
 @media (min-width: 961px) {
   .admin-content {
     padding: 36px 32px 72px 256px;
@@ -4384,19 +4346,21 @@ onMounted(async () => {
     padding: 24px 15px;
     background: linear-gradient(180deg, #0b1424 0%, #0a101c 100%);
   }
-  .admin-navigation::before {
-    content: "BarberShop";
-    margin: 8px 48px 2px;
-    font-size: 1.18rem;
-    white-space: nowrap;
-  }
-  .admin-navigation::after {
-    content: "Sistema de Gestão";
+  .admin-brand {
     display: block;
-    margin: 0 48px 30px;
+    margin: 8px 18px 24px;
+    order: -1;
+    overflow-wrap: anywhere;
+  }
+  .admin-brand strong {
+    display: block;
+    color: #f8fafc;
+    font-size: 1.18rem;
+    line-height: 1.25;
+  }
+  .admin-brand span {
     color: #8b9bb8;
     font-size: 0.68rem;
-    white-space: nowrap;
   }
   .admin-nav-item {
     min-height: 52px;
@@ -4806,11 +4770,6 @@ onMounted(async () => {
   .admin-navigation {
     z-index: 1005;
     overflow-y: auto;
-  }
-
-  .admin-navigation::before,
-  .admin-navigation::after {
-    order: -1;
   }
 }
 

@@ -4,11 +4,13 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "../services/api";
 import { useAuthStore } from "../stores/auth";
+import { useShopStore } from "../stores/shop";
 import { errorText } from "../utils/format";
 import PasswordField from "../components/PasswordField.vue";
 
 const router = useRouter();
 const auth = useAuthStore();
+const shop = useShopStore();
 const identifier = ref("");
 const password = ref("");
 const errorMessage = ref("");
@@ -38,14 +40,14 @@ async function submit() {
   <main class="auth-page login-page auth-primary-page">
     <v-card class="login-card" elevation="8">
       <div class="login-brand">
-        <div class="login-est"></div>
         <v-icon
           icon="mdi-content-cut"
           class="login-scissors"
           aria-hidden="true"
         />
-        <div class="login-est">BARBER SHOP</div>
-        <h1>CORTES</h1>
+        <h1 :class="{ 'login-name--long': shop.name.length > 12 }">
+          {{ shop.name }}
+        </h1>
         <p>Acesse sua conta</p>
       </div>
 
@@ -131,14 +133,6 @@ async function submit() {
   text-align: center;
 }
 
-.login-est {
-  color: var(--color-slate);
-  font-family: "Manrope", sans-serif;
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-}
-
 .login-scissors {
   display: block;
   width: 48px;
@@ -152,10 +146,17 @@ async function submit() {
   margin: 8px 0 0;
   color: var(--color-paper);
   font-family: "Manrope", sans-serif;
-  font-size: clamp(2rem, 10vw, 2.8rem);
+  font-size: clamp(1.7rem, 8vw, 2.2rem);
   font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.login-brand .login-name--long {
+  font-size: clamp(1.25rem, 6vw, 1.5rem);
+  letter-spacing: 0.03em;
 }
 
 .login-brand p {

@@ -1,20 +1,36 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import ProfileDialog from "./components/ProfileDialog.vue";
+import UserAvatar from "./components/UserAvatar.vue";
 import { useAuthStore } from "./stores/auth";
+import { useShopStore } from "./stores/shop";
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-const userInitial = computed(
-  () => auth.user?.full_name?.trim().charAt(0).toUpperCase() || "B",
+const shop = useShopStore();
+const profileOpen = ref(false);
+
+// Ao voltar para a aba, busca de novo: o administrador pode ter mudado o nome.
+void shop.load();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void shop.load();
+});
+watch(
+  () => shop.name,
+  (name) => {
+    document.title = name;
+  },
+  { immediate: true },
 );
 
 // Sessão encerrada pelo servidor: volta ao login em vez de deixar a tela quebrada.
 watch(
   () => auth.user,
   (user) => {
+    if (!user) profileOpen.value = false;
     if (!user && route.meta.requiresAuth) router.push("/login");
   },
 );
@@ -26,15 +42,25 @@ watch(
       <v-app-bar-title class="global-brand"
         ><span class="global-brand-mark" aria-hidden="true"
           ><v-icon icon="mdi-content-cut" size="17" /></span
-        ><span>Barber<span>Shop</span></span></v-app-bar-title
+        ><span class="global-brand-name">{{ shop.name }}</span></v-app-bar-title
       >
-      <div class="global-user" :title="auth.user.full_name">
+      <button
+        class="global-user"
+        type="button"
+        title="Meu perfil"
+        aria-haspopup="dialog"
+        :aria-label="`Abrir meu perfil: ${auth.user.full_name}`"
+        @click="profileOpen = true"
+      >
         <span class="global-user-name">{{ auth.user.full_name }}</span>
-        <span class="global-user-avatar" aria-hidden="true">{{
-          userInitial
-        }}</span>
-      </div>
+        <UserAvatar
+          class="global-user-avatar"
+          :name="auth.user.full_name"
+          :avatar-id="auth.user.avatar_id"
+        />
+      </button>
     </v-app-bar>
+    <ProfileDialog v-if="auth.user" v-model="profileOpen" />
     <v-main><router-view /></v-main>
   </v-app>
 </template>

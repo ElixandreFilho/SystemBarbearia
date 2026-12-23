@@ -20,6 +20,13 @@
   white-space: normal;
 }
 
+.v-overlay-container .v-dialog .dialog-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .v-overlay-container .v-dialog .dialog-title-row .v-btn {
   flex: none;
   color: #b4becd;

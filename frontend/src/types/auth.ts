@@ -7,6 +7,7 @@ export interface User {
   phone: string | null
   role: UserRole
   is_active: boolean
+  avatar_id: string | null
 }
 
 export interface AuthResponse {

@@ -141,7 +141,8 @@ body {
 }
 
 .global-brand {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -161,18 +162,46 @@ body {
   color: #fff;
   font-size: 1rem;
 }
-.global-brand .v-toolbar-title__placeholder > span > span {
-  color: #8fb4e6;
+.global-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .global-user {
   margin-left: auto;
   display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
   align-items: center;
+  justify-content: flex-end;
+  padding: 0 2px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
   gap: var(--space-2);
   color: var(--color-paper);
   font-size: 0.78rem;
   font-weight: 600;
+}
+
+/* Sem peso, para as classes de cada tela definirem borda e texto. */
+:where(button.user-avatar) {
+  padding: 0;
+  border: 0;
+  font: inherit;
+}
+
+.global-user:hover {
+  background: rgba(var(--color-steel-blue-rgb), 0.16);
+}
+
+.global-user:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .global-user-name {
@@ -184,8 +213,8 @@ body {
 
 .global-user-avatar {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.65);
   border-radius: 50%;
