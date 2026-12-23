@@ -238,11 +238,19 @@ class BlockedSlotResponse(BlockedSlotBase):
     created_by: UUID
 
 
+class PartialSlotResponse(BaseModel):
+    """Horário livre no começo, mas sem tempo para todos os serviços escolhidos."""
+
+    start_time: time
+    available_minutes: int
+
+
 class AvailabilityResponse(BaseModel):
     date: date
     duration_minutes: int
     slots: list[time]
     occupied_slots: list[time] = Field(default_factory=list)
+    partial_slots: list[PartialSlotResponse] = Field(default_factory=list)
 
 
 class BookingRulesResponse(BaseModel):
@@ -268,6 +276,7 @@ class AppointmentUpdate(BaseModel):
 class AdminAppointmentCreate(AppointmentCreate):
     customer_id: UUID
     replace_appointment_ids: list[UUID] = Field(default_factory=list)
+    duration_minutes: int | None = Field(default=None, gt=0, le=1440)
 
 
 class AdminAppointmentReorder(BaseModel):
@@ -286,6 +295,7 @@ class AdminAppointmentUpdate(BaseModel):
     date: date
     start_time: time
     service_ids: list[UUID] = Field(min_length=1, max_length=20)
+    duration_minutes: int | None = Field(default=None, gt=0, le=1440)
     notes: str | None = Field(default=None, max_length=2000)
 
 

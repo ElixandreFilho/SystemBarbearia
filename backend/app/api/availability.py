@@ -31,6 +31,7 @@ async def get_availability(
     target_date: Annotated[date, Query(alias="date")],
     service_ids: Annotated[list[UUID], Query(min_length=1, max_length=20)],
     exclude_appointment_id: UUID | None = None,
+    duration_minutes: Annotated[int | None, Query(gt=0, le=1440)] = None,
 ) -> AvailabilityResponse:
     is_admin = user.role == UserRole.ADMIN
     if exclude_appointment_id and not is_admin:
@@ -39,5 +40,10 @@ async def get_availability(
             exclude_appointment_id = None
     services = await load_active_services(db, service_ids)
     return await compute_availability(
-        db, target_date, services, enforce_window=not is_admin, exclude_appointment_id=exclude_appointment_id
+        db,
+        target_date,
+        services,
+        enforce_window=not is_admin,
+        exclude_appointment_id=exclude_appointment_id,
+        duration_minutes=duration_minutes if is_admin else None,
     )

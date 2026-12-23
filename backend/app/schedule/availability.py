@@ -49,6 +49,15 @@ def generate_candidate_slots(
     return slots
 
 
+def free_minutes_from(start: time, windows: list[TimeInterval], existing: list[TimeInterval]) -> int:
+    """Minutos livres a partir de `start` até o próximo atendimento ou o fim do período aberto."""
+    window_end = max((item.end for item in windows if item.start <= start < item.end), default=None)
+    if window_end is None or any(item.start <= start < item.end for item in existing):
+        return 0
+    end = min([window_end, *(item.start for item in existing if item.start > start)])
+    return (end.hour - start.hour) * 60 + end.minute - start.minute
+
+
 def max_concurrent_overlaps(candidate: TimeInterval, existing: list[TimeInterval]) -> int:
     events: list[tuple[time, int]] = []
     for interval in existing:

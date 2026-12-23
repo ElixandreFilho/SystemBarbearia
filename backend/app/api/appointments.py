@@ -196,14 +196,19 @@ async def create_confirmed_appointment(
     payload: AppointmentCreate,
     services: Sequence[Service],
     overlap_message: str,
+    duration_minutes: int | None = None,
 ) -> Appointment:
     """Valida e grava a reserva. Exige que a trava do dia já esteja com a transação."""
     availability = await compute_availability(
-        db, payload.date, services, enforce_window=actor.role != UserRole.ADMIN
+        db,
+        payload.date,
+        services,
+        enforce_window=actor.role != UserRole.ADMIN,
+        duration_minutes=duration_minutes,
     )
     if payload.start_time not in availability.slots:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="horário não está mais disponível")
-    duration = sum(service.duration_minutes for service in services)
+    duration = availability.duration_minutes
     end_time = add_minutes(payload.date, payload.start_time, duration)
     if await find_customer_overlap(db, customer.id, payload.date, payload.start_time, end_time):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=overlap_message)
@@ -222,6 +227,20 @@ async def create_confirmed_appointment(
     await db.flush()
     db.add_all(build_service_items(appointment.id, services))
     return appointment
+
+
+async def resolve_duration(
+    db: DbSession, appointment: Appointment, services: Sequence[Service], requested: int | None = None
+) -> int:
+    """Mantém o tempo combinado pelo barbeiro enquanto os serviços forem os mesmos."""
+    if requested:
+        return requested
+    current = await db.scalars(
+        select(AppointmentService.service_id).where(AppointmentService.appointment_id == appointment.id)
+    )
+    if set(current) == {service.id for service in services}:
+        return appointment.total_duration_minutes
+    return sum(service.duration_minutes for service in services)
 
 
 async def replace_services(db: DbSession, appointment: Appointment, services: Sequence[Service]) -> None:
@@ -332,12 +351,17 @@ async def update_my_appointment(
     require_active(appointment, "editado")
 
     services = await load_active_services(db, payload.service_ids)
+    duration = await resolve_duration(db, appointment, services)
     availability = await compute_availability(
-        db, appointment.date, services, enforce_window=True, exclude_appointment_id=appointment.id
+        db,
+        appointment.date,
+        services,
+        enforce_window=True,
+        exclude_appointment_id=appointment.id,
+        duration_minutes=duration,
     )
     if appointment.start_time not in availability.slots:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="o novo serviço não cabe nesse horário")
-    duration = sum(service.duration_minutes for service in services)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="os serviços não cabem nesse horário; combine com o barbeiro")
     end_time = add_minutes(appointment.date, appointment.start_time, duration)
     if await find_customer_overlap(
         db, user.id, appointment.date, appointment.start_time, end_time, exclude_appointment_id=appointment.id
@@ -387,7 +411,7 @@ async def create_admin_appointment(
     customer = await load_active_customer(db, payload.customer_id)
     await lock_schedule(db, payload.date)
     services = await load_active_services(db, payload.service_ids)
-    end_time = add_minutes(payload.date, payload.start_time, sum(item.duration_minutes for item in services))
+    end_time = add_minutes(payload.date, payload.start_time, payload.duration_minutes or sum(item.duration_minutes for item in services))
 
     replacements: list[Appointment] = []
     replacement_ids = set(payload.replace_appointment_ids)
@@ -425,6 +449,7 @@ async def create_admin_appointment(
         payload=payload,
         services=services,
         overlap_message="este cliente já possui um agendamento nesse intervalo",
+        duration_minutes=payload.duration_minutes,
     )
     for item in replacements:
         record_audit(
@@ -473,13 +498,18 @@ async def update_admin_appointment(
     customer = await load_active_customer(db, payload.customer_id or appointment.customer_id)
 
     services = await load_active_services(db, payload.service_ids)
-    duration = sum(service.duration_minutes for service in services)
+    duration = await resolve_duration(db, appointment, services, payload.duration_minutes)
     end_time = add_minutes(payload.date, payload.start_time, duration)
     keeps_interval = previous[1:] == (payload.date, payload.start_time) and end_time == appointment.end_time
     # Trocar só cliente ou observação não pode falhar porque o horário já começou.
     if not keeps_interval:
         availability = await compute_availability(
-            db, payload.date, services, enforce_window=False, exclude_appointment_id=appointment.id
+            db,
+            payload.date,
+            services,
+            enforce_window=False,
+            exclude_appointment_id=appointment.id,
+            duration_minutes=duration,
         )
         if payload.start_time not in availability.slots:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="horário não está mais disponível")

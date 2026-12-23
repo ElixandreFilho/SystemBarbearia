@@ -230,3 +230,66 @@ def test_schedule_configuration_is_validated(api, admin, tomorrow):
     hours = "/api/v1/admin/business-hours"
     assert api.client.put(hours, json=overlapping, headers=admin).status_code == 422
     assert len(api.client.get(hours, headers=admin).json()) == 14
+
+
+def availability(api, headers, day, *names, **extra):
+    params = {"date": str(day), "service_ids": [api.service(name) for name in names], **extra}
+    response = api.client.get("/api/v1/availability", params=params, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_admin_sets_duration_for_one_appointment(api, ana, admin, tomorrow):
+    base = {"customer_id": api.customer("Ana"), "date": str(tomorrow), "service_ids": [api.service("Corte")]}
+
+    def create(start, minutes):
+        payload = {**base, "start_time": start, "duration_minutes": minutes}
+        return api.client.post(ADMIN, json=payload, headers=admin)
+
+    created = create("09:00", 60)
+    assert created.status_code == 201
+    assert (created.json()["end_time"], created.json()["total_duration_minutes"]) == ("10:00:00", 60)
+    assert create("08:30", 60).status_code == 409
+    assert create("11:30", 60).status_code == 409
+    assert create("10:00", 0).status_code == 422
+    assert "09:30:00" not in availability(api, ana, tomorrow, "Corte")["slots"]
+
+    # Mover ou editar observações mantém o tempo combinado; trocar o serviço recalcula.
+    url = f"{ADMIN}/{created.json()['id']}"
+    moved = api.client.patch(url, json={**base, "start_time": "10:00"}, headers=admin)
+    assert (moved.status_code, moved.json()["end_time"]) == (200, "11:00:00")
+    mine = f"{MINE}/{created.json()['id']}"
+    noted = api.client.patch(mine, json={"service_ids": base["service_ids"], "notes": "oi"}, headers=ana)
+    assert (noted.status_code, noted.json()["total_duration_minutes"]) == (200, 60)
+    shorter = api.client.patch(url, json={**base, "start_time": "10:00", "duration_minutes": 20}, headers=admin)
+    assert (shorter.status_code, shorter.json()["end_time"]) == (200, "10:20:00")
+    combo = {**base, "start_time": "10:00", "service_ids": [api.service("Combo")]}
+    changed = api.client.patch(url, json=combo, headers=admin)
+    assert (changed.status_code, changed.json()["total_duration_minutes"]) == (200, 90)
+
+
+def test_customer_cannot_choose_duration(api, ana, tomorrow):
+    assert availability(api, ana, tomorrow, "Barba", duration_minutes=10)["duration_minutes"] == 60
+    payload = {
+        "date": str(tomorrow),
+        "start_time": "09:00",
+        "service_ids": [api.service("Barba")],
+        "duration_minutes": 10,
+    }
+    response = api.client.post(MINE, json=payload, headers={**ana, "Idempotency-Key": "k"})
+    assert (response.status_code, response.json()["total_duration_minutes"]) == (201, 60)
+
+
+def test_partial_slots_offer_only_the_free_time(api, ana, tomorrow):
+    bruno = api.headers("bruno@example.com")
+    assert book(api, bruno, tomorrow, "10:00").status_code == 201
+    data = availability(api, ana, tomorrow, "Corte", "Barba")
+    partial = {item["start_time"]: item["available_minutes"] for item in data["partial_slots"]}
+    # 90 min pedidos: antes das 10h, antes do almoço (12h) e antes de fechar (19h).
+    assert partial == {
+        "09:00:00": 60, "09:30:00": 30, "11:00:00": 60, "11:30:00": 30, "18:00:00": 60, "18:30:00": 30,
+    }
+    assert not set(partial) & set(data["slots"])
+    assert availability(api, ana, tomorrow, "Barba")["partial_slots"] == []
+    assert book(api, ana, tomorrow, "09:30", "Barba").status_code == 409
+    assert book(api, ana, tomorrow, "09:30", "Corte").status_code == 201

@@ -71,6 +71,9 @@ No PowerShell, defina a variável antes: `$env:TEST_DATABASE_URL = "..."`.
 - Um atendimento por vez.
 - A pausa para o almoço é a mesma todos os dias e se configura em Horários (padrão: 12h às 14h). Dá para desligá-la.
 - O cliente agenda até o limite de dias configurado; o administrador pode agendar além dele.
+- A duração vem da soma dos serviços. O administrador pode mudá-la em um atendimento, sem alterar o serviço.
+- Se o tempo livre não comporta todos os serviços escolhidos, o cliente marca só os que cabem; os demais vão
+  para as observações, para combinar com o barbeiro.
 
 ## Estrutura
 

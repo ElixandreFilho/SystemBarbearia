@@ -23,11 +23,12 @@ from app.models import (
 from app.schedule.availability import (
     MAX_CONCURRENT_APPOINTMENTS,
     TimeInterval,
+    free_minutes_from,
     generate_candidate_slots,
     max_concurrent_overlaps,
     subtract_intervals,
 )
-from app.schemas import AvailabilityResponse
+from app.schemas import AvailabilityResponse, PartialSlotResponse
 
 ACTIVE_STATUSES = (AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED)
 
@@ -100,22 +101,21 @@ async def compute_availability(
     *,
     enforce_window: bool,
     exclude_appointment_id: UUID | None = None,
+    duration_minutes: int | None = None,
 ) -> AvailabilityResponse:
+    """`duration_minutes` substitui a soma dos serviços quando o barbeiro define outro tempo."""
     settings = await load_shop_settings(db)
-    duration = sum(service.duration_minutes for service in services)
+    duration = duration_minutes or sum(service.duration_minutes for service in services)
     response = AvailabilityResponse(date=target_date, duration_minutes=duration, slots=[])
     now = datetime.now(ZoneInfo(settings.timezone))
     days_ahead = (target_date - now.date()).days
     if days_ahead < 0 or (enforce_window and days_ahead > settings.booking_window_days):
         return response
 
-    candidates = generate_candidate_slots(
-        await load_open_windows(db, target_date),
-        duration,
-        settings.slot_granularity_minutes,
-        now=now.replace(tzinfo=None) if days_ahead == 0 else None,
-        target_date=target_date,
-    )
+    windows = await load_open_windows(db, target_date)
+    earliest = now.replace(tzinfo=None) if days_ahead == 0 else None
+    granularity = settings.slot_granularity_minutes
+    candidates = generate_candidate_slots(windows, duration, granularity, now=earliest, target_date=target_date)
     query = select(Appointment).where(Appointment.date == target_date, Appointment.status.in_(ACTIVE_STATUSES))
     if exclude_appointment_id:
         query = query.where(Appointment.id != exclude_appointment_id)
@@ -124,6 +124,14 @@ async def compute_availability(
         end = (datetime.combine(target_date, slot) + timedelta(minutes=duration)).time()
         busy = max_concurrent_overlaps(TimeInterval(slot, end), existing) >= MAX_CONCURRENT_APPOINTMENTS
         (response.occupied_slots if busy else response.slots).append(slot)
+
+    if duration_minutes is None and len(services) > 1:
+        shortest = min(service.duration_minutes for service in services)
+        starts = generate_candidate_slots(windows, shortest, granularity, now=earliest, target_date=target_date)
+        for slot in sorted(set(starts) - set(response.slots)):
+            minutes = free_minutes_from(slot, windows, existing)
+            if shortest <= minutes < duration:
+                response.partial_slots.append(PartialSlotResponse(start_time=slot, available_minutes=minutes))
     return response
 
 
