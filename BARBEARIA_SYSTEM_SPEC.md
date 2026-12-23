@@ -4,7 +4,7 @@
 **Status:** Especificação de arquitetura — fonte de verdade para implementação
 **Stack-alvo:** Vue 3 + TypeScript + Vuetify (frontend) · Python/FastAPI + PostgreSQL (backend) · Cloudflare + Resend + Sentry (infra/observabilidade)
 
-> Este documento assume o papel de arquiteto sênior responsável pela decisão técnica final. Onde a regra original era ambígua ou tecnicamente frágil, a ambiguidade é sinalizada explicitamente com **[DECISÃO]** e a solução escolhida é justificada. Nada aqui é implementado ainda — este é o contrato técnico que o Codex vai seguir, fase a fase.
+> Especificação inicial, escrita antes da implementação. As regras atuais da agenda estão no [README](README.md). As escolhas feitas onde o requisito era ambíguo estão marcadas com **[DECISÃO]**, com a justificativa.
 
 ---
 
