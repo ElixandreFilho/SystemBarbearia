@@ -7,8 +7,7 @@ import '@fontsource/manrope/600.css'
 import 'vuetify/styles'
 import '@mdi/font/css/materialdesignicons.css'
 import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
+import * as components from './vuetify-components'
 
 import App from './App.vue'
 import router from './router'
@@ -18,7 +17,6 @@ import './styles/main.css'
 
 const vuetify = createVuetify({
   components,
-  directives,
   theme: {
     defaultTheme: 'barbearia',
     themes: {

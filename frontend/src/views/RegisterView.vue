@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "../services/api";
 import { useAuthStore } from "../stores/auth";
-import { useAutoDismiss } from "../composables/useAutoDismiss";
+import PasswordField from "../components/PasswordField.vue";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -14,10 +14,12 @@ const phone = ref("");
 const password = ref("");
 const errorMessage = ref("");
 const loading = ref(false);
-const showPassword = ref(false);
-useAutoDismiss([errorMessage]);
 
 async function submit() {
+  if (!email.value.trim() && !phone.value.trim()) {
+    errorMessage.value = "Informe e-mail ou telefone para entrar depois.";
+    return;
+  }
   loading.value = true;
   errorMessage.value = "";
   try {
@@ -27,8 +29,7 @@ async function submit() {
       phone: phone.value || undefined,
       password: password.value,
     });
-    await auth.logout();
-    await router.push("/login");
+    await router.push(auth.homePath);
   } catch (error) {
     errorMessage.value =
       error instanceof ApiError
@@ -75,37 +76,21 @@ async function submit() {
             v-model="phone"
             class="auth-input"
             label="Telefone"
+            type="tel"
             prepend-inner-icon="mdi-phone-outline"
             autocomplete="tel"
           />
-          <v-text-field
+          <PasswordField
             v-model="password"
             class="auth-input"
             label="Senha"
-            :type="showPassword ? 'text' : 'password'"
             prepend-inner-icon="mdi-lock-outline"
             autocomplete="new-password"
+            minlength="8"
             hint="Mínimo de 8 caracteres"
             persistent-hint
             required
-          >
-            <template #append-inner>
-              <v-fade-transition mode="out-in">
-                <v-icon
-                  :key="showPassword ? 'visible' : 'hidden'"
-                  class="password-toggle"
-                  :icon="
-                    showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'
-                  "
-                  role="button"
-                  tabindex="0"
-                  :aria-label="showPassword ? 'Ocultar senha' : 'Mostrar senha'"
-                  @click="showPassword = !showPassword"
-                  @keydown.enter="showPassword = !showPassword"
-                />
-              </v-fade-transition>
-            </template>
-          </v-text-field>
+          />
           <v-btn block type="submit" :loading="loading">Criar conta</v-btn>
         </v-form>
         <div class="auth-link-row">

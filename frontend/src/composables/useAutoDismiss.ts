@@ -1,6 +1,6 @@
 import { onBeforeUnmount, watch, type Ref } from 'vue'
 
-export function useAutoDismiss(messages: Ref<string>[], delay = 4000) {
+export function useAutoDismiss(messages: Ref<string>[], delay = 6000) {
   const timers = new Map<Ref<string>, ReturnType<typeof setTimeout>>()
 
   messages.forEach((message) => {

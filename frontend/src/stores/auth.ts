@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { apiRequest } from '../services/api'
+import { ApiError, apiRequest, setSessionRenewer } from '../services/api'
 import type { AuthResponse, User } from '../types/auth'
 
 interface LoginPayload {
@@ -34,20 +34,45 @@ export const useAuthStore = defineStore('auth', () => {
     applyAuth(await apiRequest<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(payload) }))
   }
 
-  async function restoreSession() {
-    try {
-      applyAuth(await apiRequest<AuthResponse>('/auth/refresh', { method: 'POST' }))
-    } catch {
-      accessToken.value = null
-      user.value = null
-    }
-  }
-
-  async function logout() {
-    await apiRequest<void>('/auth/logout', { method: 'POST' }, accessToken.value ?? undefined).catch(() => undefined)
+  function clearSession() {
     accessToken.value = null
     user.value = null
   }
 
-  return { accessToken, user, isAuthenticated, login, register, restoreSession, logout }
+  let renewal: Promise<string | null> | null = null
+
+  async function requestNewToken(): Promise<string | null> {
+    const refresh = () => apiRequest<AuthResponse>('/auth/refresh', { method: 'POST' })
+    try {
+      // Entre abas, uma renovação por vez: o cookie muda a cada uso.
+      applyAuth(navigator.locks ? await navigator.locks.request('auth-refresh', refresh) : await refresh())
+      return accessToken.value
+    } catch (error) {
+      // Queda de rede não encerra a sessão; só a recusa do servidor encerra.
+      if (error instanceof ApiError && error.status !== 401) throw error
+      clearSession()
+      return null
+    }
+  }
+
+  function renewSession() {
+    renewal ??= requestNewToken().finally(() => {
+      renewal = null
+    })
+    return renewal
+  }
+  setSessionRenewer(renewSession)
+
+  async function restoreSession() {
+    await renewSession().catch(() => null)
+  }
+
+  async function logout() {
+    await apiRequest<void>('/auth/logout', { method: 'POST' }, accessToken.value ?? undefined).catch(() => undefined)
+    clearSession()
+  }
+
+  const homePath = computed(() => (user.value?.role === 'ADMIN' ? '/admin' : '/dashboard'))
+
+  return { accessToken, user, isAuthenticated, homePath, login, register, restoreSession, logout }
 })

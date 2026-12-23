@@ -24,6 +24,10 @@
   --color-steel-blue-hover: #6e9ad0;
   --color-steel-blue-active: #4c78b2;
 
+  /* Fundo de botões com texto claro: o steel-blue puro não atinge contraste 4,5:1. */
+  --color-action: #3f6ca6;
+  --color-action-hover: #4a7ab8;
+
   --surface-white-soft: rgba(var(--color-white-rgb), 0.28);
   --surface-white-medium: rgba(var(--color-white-rgb), 0.42);
   --surface-steel-blue-soft: rgba(var(--color-steel-blue-rgb), 0.08);

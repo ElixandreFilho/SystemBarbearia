@@ -7,29 +7,64 @@ export class ApiError extends Error {
   }
 }
 
-function formatApiDetail(detail: unknown): string {
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail)) {
-    return detail.map((item) => {
-      if (typeof item === 'string') return item
-      if (item && typeof item === 'object' && 'msg' in item) return String(item.msg)
-      return 'Dados inválidos.'
-    }).join(' ')
-  }
-  if (detail && typeof detail === 'object' && 'message' in detail) return String(detail.message)
-  return 'Não foi possível concluir a operação.'
+const FIELD_LABELS: Record<string, string> = {
+  full_name: 'nome',
+  email: 'e-mail',
+  phone: 'telefone',
+  password: 'senha (mínimo de 8 caracteres)',
+  name: 'nome',
+  price_cents: 'preço',
+  duration_minutes: 'duração',
+  timezone: 'fuso horário',
+  date: 'data',
+  start_time: 'horário inicial',
+  end_time: 'horário final',
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}, accessToken?: string): Promise<T> {
+function describeValidationItem(item: unknown): string {
+  if (!item || typeof item !== 'object') return typeof item === 'string' ? item : 'Dados inválidos.'
+  const { msg, loc } = item as { msg?: string; loc?: unknown[] }
+  // Mensagens escritas por nós vêm com este prefixo; as demais são do validador, em inglês.
+  if (msg?.startsWith('Value error, ')) return `${msg.slice('Value error, '.length)}.`
+  const field = FIELD_LABELS[String(loc?.at(-1) ?? '')]
+  return field ? `Confira o campo ${field}.` : 'Confira os dados informados.'
+}
+
+function formatApiDetail(detail: unknown): string {
+  let message = 'Não foi possível concluir a operação.'
+  if (typeof detail === 'string') message = detail
+  else if (Array.isArray(detail)) message = [...new Set(detail.map(describeValidationItem))].join(' ')
+  else if (detail && typeof detail === 'object' && 'message' in detail) message = String(detail.message)
+  return message.charAt(0).toUpperCase() + message.slice(1)
+}
+
+type SessionRenewer = () => Promise<string | null>
+let renewSession: SessionRenewer | null = null
+
+/** A store de autenticação registra aqui como renovar o token (evita import circular). */
+export function setSessionRenewer(renewer: SessionRenewer) {
+  renewSession = renewer
+}
+
+async function send(path: string, options: RequestInit, accessToken?: string): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set('Content-Type', 'application/json')
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, { ...options, headers, credentials: 'include' })
+  } catch {
+    throw new ApiError(0, 'Sem conexão com o servidor. Verifique sua internet e tente novamente.')
+  }
+}
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  })
+export async function apiRequest<T>(path: string, options: RequestInit = {}, accessToken?: string): Promise<T> {
+  let response = await send(path, options, accessToken)
+  // O token de acesso dura poucos minutos: renova uma vez e repete o pedido.
+  if (response.status === 401 && accessToken && renewSession) {
+    const renewed = await renewSession()
+    if (!renewed) throw new ApiError(401, 'Sua sessão expirou. Entre novamente.')
+    response = await send(path, options, renewed)
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}))
     throw new ApiError(response.status, formatApiDetail(body.detail))

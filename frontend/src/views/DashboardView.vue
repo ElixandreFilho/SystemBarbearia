@@ -1,10 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
-import { apiRequest } from "../services/api";
+import AppToast from "../components/AppToast.vue";
+import { ApiError, apiRequest } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import { useAutoDismiss } from "../composables/useAutoDismiss";
+import {
+  addDays,
+  errorText,
+  formatDate,
+  formatDateLabel,
+  formatMoney,
+  formatTime,
+  parseDate,
+  randomId,
+  statusLabel,
+} from "../utils/format";
 
 interface Service {
   id: string;
@@ -25,6 +37,12 @@ interface Appointment {
   total_duration_minutes: number;
   notes: string | null;
   service_ids: string[];
+}
+
+interface BookingRules {
+  today: string;
+  booking_window_days: number;
+  min_cancellation_notice_minutes: number;
 }
 
 interface AvailabilityResponse {
@@ -53,8 +71,31 @@ const editServiceIds = ref<string[]>([]);
 const editNotes = ref("");
 const savingEdit = ref(false);
 
-const minDate = formatDate(new Date());
-const maxDate = formatDate(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+const bookingPanel = ref<HTMLElement | null>(null);
+const bookingPanelVisible = ref(false);
+const rules = ref<BookingRules>({
+  today: formatDate(new Date()),
+  booking_window_days: 2,
+  min_cancellation_notice_minutes: 60,
+});
+const dayOptions = computed(() =>
+  Array.from({ length: rules.value.booking_window_days + 1 }, (_, index) => {
+    const value = addDays(rules.value.today, index);
+    const date = parseDate(value);
+    const weekday = date
+      .toLocaleDateString("pt-BR", { weekday: "short" })
+      .replace(".", "");
+    return {
+      value,
+      weekday: ["Hoje", "Amanhã"][index] ?? weekday,
+      label: date.toLocaleDateString("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+      }),
+      fullLabel: date.toLocaleDateString("pt-BR", { dateStyle: "full" }),
+    };
+  }),
+);
 const token = () => auth.accessToken ?? undefined;
 
 const selectedServices = computed(() =>
@@ -87,36 +128,11 @@ const editTotalDuration = computed(() =>
   ),
 );
 
-function formatDate(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-function formatMoney(cents: number) {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(cents / 100);
-}
-
-function formatDateLabel(value: string) {
-  return new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(
-    new Date(`${value}T12:00:00`),
-  );
-}
-
-function formatTime(value: string) {
-  return value.slice(0, 5);
-}
-
-function statusLabel(status: string) {
-  const labels: Record<string, string> = {
-    PENDING: "Pendente",
-    CONFIRMED: "Confirmado",
-    COMPLETED: "Concluído",
-    CANCELLED: "Cancelado",
-    NO_SHOW: "Não compareceu",
-  };
-  return labels[status] ?? status;
+function serviceNames(appointment: Appointment) {
+  return appointment.service_ids
+    .map((id) => services.value.find((service) => service.id === id)?.name)
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function statusColor(status: string) {
@@ -129,23 +145,28 @@ async function loadDashboard() {
   loading.value = true;
   errorMessage.value = "";
   try {
-    const [serviceData, appointmentData] = await Promise.all([
+    const [serviceData, appointmentData, rulesData] = await Promise.all([
       apiRequest<Service[]>("/services", {}, token()),
       apiRequest<Appointment[]>("/appointments/me", {}, token()),
+      apiRequest<BookingRules>("/booking-rules", {}, token()),
     ]);
     services.value = serviceData;
     appointments.value = appointmentData;
+    rules.value = rulesData;
+    bookingDate.value = rulesData.today;
   } catch (error) {
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "Não foi possível carregar seus dados.";
+      errorText(error, "Não foi possível carregar seus dados.");
   } finally {
     loading.value = false;
   }
 }
 
+let slotsRequestId = 0;
+
 async function loadAvailability() {
+  // Respostas podem chegar fora de ordem; só a última pedida vale.
+  const requestId = ++slotsRequestId;
   selectedSlot.value = "";
   availableSlots.value = [];
   if (!selectedServiceIds.value.length || !bookingDate.value) return;
@@ -159,18 +180,23 @@ async function loadAvailability() {
       {},
       token(),
     );
-    availableSlots.value = data.slots;
+    if (requestId === slotsRequestId) availableSlots.value = data.slots;
   } catch (error) {
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "Não foi possível consultar os horários.";
+      errorText(error, "Não foi possível consultar os horários.");
   } finally {
-    loadingSlots.value = false;
+    if (requestId === slotsRequestId) loadingSlots.value = false;
   }
 }
 
+// A mesma escolha reenviada (toque duplo, rede instável) usa a mesma chave e não duplica a reserva.
+let bookingKey = randomId();
+watch([selectedServiceIds, bookingDate, selectedSlot, notes], () => {
+  bookingKey = randomId();
+});
+
 async function createAppointment() {
+  if (submitting.value) return;
   if (!selectedSlot.value || !selectedServiceIds.value.length) return;
   submitting.value = true;
   errorMessage.value = "";
@@ -180,7 +206,7 @@ async function createAppointment() {
       "/appointments",
       {
         method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Idempotency-Key": bookingKey },
         body: JSON.stringify({
           date: bookingDate.value,
           start_time: selectedSlot.value,
@@ -191,15 +217,15 @@ async function createAppointment() {
       token(),
     );
     appointments.value = [appointment, ...appointments.value];
-    successMessage.value = "Agendamento confirmado com sucesso.";
-    selectedSlot.value = "";
+    successMessage.value = `Agendado: ${formatDateLabel(appointment.date)} às ${formatTime(appointment.start_time)}.`;
     notes.value = "";
-    await loadAvailability();
+    selectedServiceIds.value = [];
   } catch (error) {
+    // Outra pessoa pegou o horário: mostra os que ainda estão livres.
+    if (error instanceof ApiError && error.status === 409)
+      void loadAvailability();
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "Não foi possível criar o agendamento.";
+      errorText(error, "Não foi possível criar o agendamento.");
   } finally {
     submitting.value = false;
   }
@@ -214,11 +240,11 @@ async function cancelAppointment(appointment: Appointment) {
       token(),
     );
     appointment.status = "CANCELLED";
+    successMessage.value = "Agendamento cancelado.";
+    void loadAvailability();
   } catch (error) {
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "Não foi possível cancelar o agendamento.";
+      errorText(error, "Não foi possível cancelar o agendamento.");
   }
 }
 
@@ -251,9 +277,7 @@ async function updateAppointment() {
     editingAppointment.value = null;
   } catch (error) {
     errorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "Não foi possível atualizar o agendamento.";
+      errorText(error, "Não foi possível atualizar o agendamento.");
   } finally {
     savingEdit.value = false;
   }
@@ -264,151 +288,246 @@ async function logout() {
   await router.push("/login");
 }
 
+function toggleService(id: string) {
+  selectedServiceIds.value = selectedServiceIds.value.includes(id)
+    ? selectedServiceIds.value.filter((item) => item !== id)
+    : [...selectedServiceIds.value, id];
+}
+
+function goToBooking() {
+  bookingPanel.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+let panelObserver: IntersectionObserver | undefined;
+
 watch([selectedServiceIds, bookingDate], loadAvailability);
-onMounted(loadDashboard);
+onMounted(() => {
+  void loadDashboard();
+  panelObserver = new IntersectionObserver(([entry]) => {
+    bookingPanelVisible.value = entry.isIntersecting;
+  });
+  if (bookingPanel.value) panelObserver.observe(bookingPanel.value);
+});
+onBeforeUnmount(() => panelObserver?.disconnect());
 </script>
 
 <template>
   <main class="dashboard-content">
+    <AppToast
+      :error="errorMessage"
+      :success="successMessage"
+      @dismiss="
+        errorMessage = '';
+        successMessage = '';
+      "
+    />
     <v-container class="dashboard-container">
       <header class="dashboard-intro">
         <div>
           <p class="section-kicker">Área do cliente</p>
-          <h1>Olá, {{ auth.user?.full_name }}.</h1>
+          <h1>Olá, {{ auth.user?.full_name.split(" ")[0] }}.</h1>
           <p>Escolha seu próximo horário na barbearia.</p>
         </div>
         <v-btn class="logout-button" variant="text" @click="logout">Sair</v-btn>
       </header>
 
-      <v-alert
-        v-if="errorMessage"
-        type="error"
-        variant="tonal"
-        closable
-        @click:close="errorMessage = ''"
-      >
-        {{ errorMessage }}
-      </v-alert>
-      <v-alert
-        v-if="successMessage"
-        type="success"
-        variant="tonal"
-        closable
-        @click:close="successMessage = ''"
-      >
-        {{ successMessage }}
-      </v-alert>
-
-      <v-row class="dashboard-grid">
-        <v-col cols="12" lg="7">
-          <section class="dashboard-section">
-            <div class="section-heading">
-              <div>
-                <p class="section-kicker">Catálogo</p>
-                <h2>Escolha seus serviços</h2>
-              </div>
-              <span v-if="selectedServices.length" class="selection-count"
-                >{{ selectedServices.length }} selecionado(s)</span
-              >
+      <div class="dashboard-grid">
+        <section class="dashboard-section services-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Catálogo</p>
+              <h2>Escolha seus serviços</h2>
             </div>
+            <span v-if="selectedServices.length" class="selection-count"
+              >{{ selectedServices.length }} selecionado(s)</span
+            >
+          </div>
 
-            <v-progress-linear
-              v-if="loading"
-              indeterminate
-              color="steel-blue"
-              class="loading-line"
-            />
-            <div v-else-if="!services.length" class="empty-state">
-              <v-icon icon="mdi-content-cut" size="28" />
-              <p>O catálogo ainda não possui serviços cadastrados.</p>
-            </div>
-            <v-row v-else>
-              <v-col
-                v-for="service in services"
-                :key="service.id"
-                cols="12"
-                sm="6"
-              >
-                <button
-                  class="service-card"
-                  :class="{
-                    'service-card--selected': selectedServiceIds.includes(
-                      service.id,
-                    ),
-                  }"
-                  :aria-pressed="selectedServiceIds.includes(service.id)"
-                  :aria-label="`${service.name}, ${service.duration_minutes} minutos, ${formatMoney(service.price_cents)}`"
-                  type="button"
-                  @click="
-                    selectedServiceIds = selectedServiceIds.includes(service.id)
-                      ? selectedServiceIds.filter((id) => id !== service.id)
-                      : [...selectedServiceIds, service.id]
+          <v-progress-linear
+            v-if="loading"
+            indeterminate
+            color="steel-blue"
+            class="loading-line"
+            aria-label="Carregando serviços"
+          />
+          <div v-else-if="!services.length" class="empty-state">
+            <v-icon icon="mdi-content-cut" size="28" />
+            <p>O catálogo ainda não possui serviços cadastrados.</p>
+          </div>
+          <div v-else class="service-grid">
+            <button
+              v-for="service in services"
+              :key="service.id"
+              class="service-card"
+              :class="{
+                'service-card--selected': selectedServiceIds.includes(
+                  service.id,
+                ),
+              }"
+              :aria-pressed="selectedServiceIds.includes(service.id)"
+              :aria-label="`${service.name}, ${service.duration_minutes} minutos, ${formatMoney(service.price_cents)}`"
+              type="button"
+              @click="toggleService(service.id)"
+            >
+              <span class="service-check">
+                <v-icon
+                  :icon="
+                    selectedServiceIds.includes(service.id)
+                      ? 'mdi-check'
+                      : 'mdi-plus'
                   "
-                >
-                  <span class="service-check">
-                    <v-icon
-                      :icon="
-                        selectedServiceIds.includes(service.id)
-                          ? 'mdi-check'
-                          : 'mdi-plus'
-                      "
-                      size="18"
-                    />
-                  </span>
-                  <span class="service-content">
-                    <strong>{{ service.name }}</strong>
-                    <small>{{
-                      service.description ||
-                      "Atendimento personalizado na barbearia."
-                    }}</small>
-                    <span class="service-meta">
-                      <span>{{ service.duration_minutes }} min</span>
-                      <b>{{ formatMoney(service.price_cents) }}</b>
-                    </span>
-                  </span>
-                </button>
-              </v-col>
-            </v-row>
-          </section>
+                  size="18"
+                />
+              </span>
+              <span class="service-content">
+                <strong>{{ service.name }}</strong>
+                <small>{{
+                  service.description ||
+                  "Atendimento personalizado na barbearia."
+                }}</small>
+                <span class="service-meta">
+                  <span>{{ service.duration_minutes }} min</span>
+                  <b>{{ formatMoney(service.price_cents) }}</b>
+                </span>
+              </span>
+            </button>
+          </div>
+        </section>
 
-          <section class="dashboard-section appointments-section">
-            <div class="section-heading">
-              <div>
-                <p class="section-kicker">Histórico</p>
-                <h2>Meus agendamentos</h2>
-              </div>
+        <section ref="bookingPanel" class="booking-panel">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Novo horário</p>
+              <h2>Agende seu atendimento</h2>
+            </div>
+          </div>
+
+          <div v-if="!selectedServices.length" class="booking-hint">
+            <v-icon icon="mdi-content-cut" size="18" />
+            <span>Selecione ao menos um serviço para continuar.</span>
+          </div>
+          <template v-else>
+            <div class="booking-summary">
+              <span
+                >{{ selectedServices.map((item) => item.name).join(" · ") }} ·
+                {{ totalDuration }} min</span
+              >
+              <strong>{{ formatMoney(totalPrice) }}</strong>
+            </div>
+            <div class="slot-heading"><span>Dia</span></div>
+            <div class="day-grid" role="group" aria-label="Dia do atendimento">
+              <button
+                v-for="day in dayOptions"
+                :key="day.value"
+                class="day-button"
+                :class="{ 'day-button--selected': bookingDate === day.value }"
+                type="button"
+                :aria-pressed="bookingDate === day.value"
+                :aria-label="day.fullLabel"
+                @click="bookingDate = day.value"
+              >
+                <span>{{ day.weekday }}</span>
+                <strong>{{ day.label }}</strong>
+              </button>
+            </div>
+            <div class="slot-heading">
+              <span>Horários disponíveis</span>
+              <v-progress-circular
+                v-if="loadingSlots"
+                indeterminate
+                size="16"
+                width="2"
+                color="steel-blue"
+                aria-label="Consultando horários"
+              />
             </div>
             <div
-              v-if="!appointments.length && !loading"
-              class="empty-state empty-state--compact"
+              v-if="!loadingSlots && !availableSlots.length"
+              class="empty-slots"
             >
-              <p>Você ainda não possui agendamentos.</p>
+              Nenhum horário disponível neste dia. Tente outro.
             </div>
-            <div
-              v-for="appointment in appointments"
-              :key="appointment.id"
-              class="appointment-row"
+            <div v-else class="slot-grid">
+              <v-btn
+                v-for="slot in availableSlots"
+                :key="slot"
+                class="slot-button"
+                :class="{ 'slot-button--selected': selectedSlot === slot }"
+                :aria-pressed="selectedSlot === slot"
+                variant="outlined"
+                @click="selectedSlot = slot"
+              >
+                {{ formatTime(slot) }}
+              </v-btn>
+            </div>
+            <v-textarea
+              v-model="notes"
+              class="dashboard-input"
+              label="Observações (opcional)"
+              rows="2"
+              auto-grow
+              maxlength="2000"
+              variant="outlined"
+            />
+            <v-btn
+              class="book-button"
+              block
+              :disabled="!selectedSlot"
+              :loading="submitting"
+              @click="createAppointment"
             >
-              <div>
-                <strong
-                  >{{ formatDateLabel(appointment.date) }} ·
-                  {{ formatTime(appointment.start_time) }}</strong
-                >
-                <span
-                  >{{ appointment.total_duration_minutes }} min ·
-                  {{ formatMoney(appointment.total_price_cents) }}</span
-                >
-              </div>
-              <div class="appointment-actions">
-                <v-chip
-                  size="small"
-                  :color="statusColor(appointment.status)"
-                  variant="outlined"
-                >
-                  {{ statusLabel(appointment.status) }}
-                </v-chip>
+              {{
+                selectedSlot
+                  ? `Confirmar às ${formatTime(selectedSlot)}`
+                  : "Escolha um horário"
+              }}
+            </v-btn>
+          </template>
+        </section>
+
+        <section class="dashboard-section appointments-section">
+          <div class="section-heading">
+            <div>
+              <p class="section-kicker">Histórico</p>
+              <h2>Meus agendamentos</h2>
+            </div>
+          </div>
+          <div
+            v-if="!appointments.length && !loading"
+            class="empty-state empty-state--compact"
+          >
+            <p>Você ainda não possui agendamentos.</p>
+          </div>
+          <div
+            v-for="appointment in appointments"
+            :key="appointment.id"
+            class="appointment-row"
+          >
+            <div>
+              <strong
+                >{{ formatDateLabel(appointment.date) }} ·
+                {{ formatTime(appointment.start_time) }}</strong
+              >
+              <span v-if="serviceNames(appointment)">{{
+                serviceNames(appointment)
+              }}</span>
+              <span
+                >{{ appointment.total_duration_minutes }} min ·
+                {{ formatMoney(appointment.total_price_cents) }}</span
+              >
+            </div>
+            <div class="appointment-actions">
+              <v-chip
+                size="small"
+                :color="statusColor(appointment.status)"
+                variant="outlined"
+              >
+                {{ statusLabel(appointment.status) }}
+              </v-chip>
+              <template
+                v-if="['PENDING', 'CONFIRMED'].includes(appointment.status)"
+              >
                 <v-btn
-                  v-if="['PENDING', 'CONFIRMED'].includes(appointment.status)"
                   class="edit-button"
                   variant="text"
                   size="small"
@@ -417,7 +536,6 @@ onMounted(loadDashboard);
                   Editar
                 </v-btn>
                 <v-btn
-                  v-if="['PENDING', 'CONFIRMED'].includes(appointment.status)"
                   class="cancel-button"
                   variant="text"
                   size="small"
@@ -425,90 +543,30 @@ onMounted(loadDashboard);
                 >
                   Cancelar
                 </v-btn>
-              </div>
+              </template>
             </div>
-          </section>
-        </v-col>
-
-        <v-col cols="12" lg="5">
-          <section class="booking-panel">
-            <div class="section-heading">
-              <div>
-                <p class="section-kicker">Novo horário</p>
-                <h2>Agende seu atendimento</h2>
-              </div>
-            </div>
-
-            <div v-if="!selectedServices.length" class="booking-hint">
-              <v-icon icon="mdi-arrow-left" size="18" />
-              <span>Selecione ao menos um serviço para continuar.</span>
-            </div>
-            <template v-else>
-              <div class="booking-summary">
-                <span>{{ totalDuration }} minutos</span>
-                <strong>{{ formatMoney(totalPrice) }}</strong>
-              </div>
-              <v-text-field
-                v-model="bookingDate"
-                class="dashboard-input"
-                label="Data do atendimento"
-                type="date"
-                :min="minDate"
-                :max="maxDate"
-                variant="outlined"
-              />
-              <div class="slot-heading">
-                <span>Horários disponíveis</span>
-                <v-progress-circular
-                  v-if="loadingSlots"
-                  indeterminate
-                  size="16"
-                  width="2"
-                  color="steel-blue"
-                />
-              </div>
-              <div
-                v-if="!loadingSlots && !availableSlots.length"
-                class="empty-slots"
-              >
-                Nenhum horário disponível para esta data.
-              </div>
-              <div v-else class="slot-grid">
-                <v-btn
-                  v-for="slot in availableSlots"
-                  :key="slot"
-                  class="slot-button"
-                  :class="{ 'slot-button--selected': selectedSlot === slot }"
-                  :aria-pressed="selectedSlot === slot"
-                  variant="outlined"
-                  @click="selectedSlot = slot"
-                >
-                  {{ formatTime(slot) }}
-                </v-btn>
-              </div>
-              <v-textarea
-                v-model="notes"
-                class="dashboard-input"
-                label="Observações (opcional)"
-                rows="3"
-                variant="outlined"
-              />
-              <v-btn
-                class="book-button"
-                block
-                :disabled="!selectedSlot"
-                :loading="submitting"
-                @click="createAppointment"
-              >
-                Confirmar agendamento
-              </v-btn>
-            </template>
-          </section>
-        </v-col>
-      </v-row>
+          </div>
+        </section>
+      </div>
     </v-container>
 
-    <v-dialog v-model="editingAppointment" max-width="520">
+    <!-- No celular o painel fica abaixo dos serviços: o atalho evita procurar por ele. -->
+    <div
+      v-if="selectedServices.length && !bookingPanelVisible"
+      class="booking-shortcut"
+    >
+      <span
+        ><strong>{{ formatMoney(totalPrice) }}</strong
+        >{{ totalDuration }} min</span
+      >
+      <v-btn class="book-button" @click="goToBooking">Escolher horário</v-btn>
+    </div>
+
+    <v-dialog
+      :model-value="Boolean(editingAppointment)"
+      max-width="520"
+      @update:model-value="(open) => !open && (editingAppointment = null)"
+    >
       <v-card class="edit-dialog">
         <v-card-title>Atualizar agendamento</v-card-title>
         <v-card-text>
@@ -607,9 +665,6 @@ onMounted(loadDashboard);
 .section-heading h2 {
   font-size: 2rem;
   line-height: 1.05;
-}
-.dashboard-grid {
-  align-items: flex-start;
 }
 .dashboard-section,
 .booking-panel {
@@ -714,9 +769,6 @@ onMounted(loadDashboard);
   color: var(--navy);
   font-weight: 600;
 }
-.appointments-section {
-  margin-top: 24px;
-}
 .appointment-row {
   padding: 18px 0;
   border-bottom: 1px solid var(--hairline);
@@ -800,12 +852,6 @@ onMounted(loadDashboard);
   font-size: 0.86rem;
   font-weight: 600;
 }
-.slot-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-bottom: 20px;
-}
 .slot-button {
   border-color: var(--surface-paper-outline) !important;
   border-radius: 4px !important;
@@ -813,13 +859,13 @@ onMounted(loadDashboard);
   text-transform: none;
 }
 .slot-button--selected {
-  border-color: var(--steel-blue) !important;
-  background: var(--steel-blue) !important;
+  border-color: var(--color-action) !important;
+  background: var(--color-action) !important;
 }
 .book-button {
   min-height: 48px;
   border-radius: var(--radius-sm) !important;
-  background: var(--steel-blue) !important;
+  background: var(--color-action) !important;
   color: var(--paper) !important;
   text-transform: none;
   transition:
@@ -827,7 +873,7 @@ onMounted(loadDashboard);
     background-color var(--motion-fast);
 }
 .book-button:hover {
-  background: var(--color-steel-blue-hover) !important;
+  background: var(--color-action-hover) !important;
 }
 .book-button:active {
   transform: scale(0.98);
@@ -855,11 +901,6 @@ onMounted(loadDashboard);
 .edit-summary strong {
   color: var(--navy);
 }
-@media (max-width: 960px) {
-  .booking-panel {
-    position: static;
-  }
-}
 @media (max-width: 600px) {
   .dashboard-content {
     padding: 28px 12px 56px;
@@ -870,13 +911,8 @@ onMounted(loadDashboard);
   .dashboard-intro h1 {
     font-size: 2.25rem;
   }
-  .dashboard-section,
-  .booking-panel {
+  .dashboard-section {
     padding: 18px;
-  }
-  .section-heading {
-    align-items: flex-start;
-    flex-direction: column;
   }
   .appointment-row {
     align-items: flex-start;
@@ -885,9 +921,6 @@ onMounted(loadDashboard);
   .appointment-actions {
     width: 100%;
     justify-content: space-between;
-  }
-  .slot-grid {
-    grid-template-columns: repeat(2, 1fr);
   }
 }
 
@@ -939,23 +972,247 @@ onMounted(loadDashboard);
   color: var(--color-slate);
 }
 .edit-dialog {
-  background: var(--color-navy-deep) !important;
-  border-color: rgba(var(--color-slate-rgb), 0.28) !important;
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
 }
 .edit-dialog :deep(.v-card-title),
 .edit-dialog :deep(.v-label),
 .edit-dialog :deep(input),
 .edit-dialog :deep(textarea) {
-  color: var(--color-paper);
+  color: #172033;
 }
 .edit-dialog-intro,
 .edit-summary {
-  color: var(--color-slate);
+  color: #64748b;
 }
 .edit-summary strong {
-  color: var(--color-paper);
+  color: #172033;
 }
 .booking-panel :deep(.v-field) {
   background: rgba(var(--color-ink-rgb), 0.32);
+}
+
+/* A área do cliente também precisa encolher sem depender de larguras
+   intrínsecas dos cards e dos controles do Vuetify. */
+.dashboard-content,
+.dashboard-container,
+.dashboard-grid,
+.dashboard-grid > .v-col,
+.dashboard-section,
+.booking-panel,
+.service-card,
+.service-content,
+.appointment-row {
+  min-width: 0;
+}
+
+.service-content strong,
+.service-content small,
+.appointment-row strong,
+.appointment-row span {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .dashboard-content {
+    width: 100%;
+  }
+
+  .dashboard-container {
+    width: 100%;
+    max-width: none;
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .dashboard-content {
+    padding: 24px 12px calc(32px + env(safe-area-inset-bottom));
+  }
+
+  .dashboard-intro {
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .dashboard-intro h1 {
+    max-width: 100%;
+    font-size: 2.15rem;
+    overflow-wrap: anywhere;
+  }
+
+  .dashboard-section {
+    padding: 16px;
+  }
+
+  .section-heading h2 {
+    font-size: 1.65rem;
+  }
+
+  .service-card {
+    min-height: 132px;
+    padding: 14px;
+  }
+
+  .appointment-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .booking-summary,
+  .slot-heading {
+    gap: 10px;
+  }
+
+  .edit-dialog :deep(.v-card-actions) {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-inline: 16px;
+  }
+
+  .edit-dialog :deep(.v-card-actions) .v-btn {
+    flex: 1 1 140px;
+  }
+}
+
+@media (max-width: 360px) {
+  .dashboard-content {
+    padding-inline: 8px;
+  }
+
+  .service-card {
+    gap: 10px;
+    padding-inline: 10px;
+  }
+}
+
+/* Layout: uma coluna na ordem de uso; no desktop, o painel acompanha à direita. */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.section-heading {
+  margin-bottom: 16px;
+}
+
+.booking-panel {
+  scroll-margin-top: 80px;
+}
+
+@media (min-width: 1100px) {
+  .dashboard-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    grid-template-rows: auto 1fr;
+    gap: 24px;
+  }
+
+  .booking-panel {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .booking-shortcut {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1099px) {
+  .booking-panel {
+    position: static;
+  }
+
+  /* Espaço para o atalho fixo não cobrir o último item. */
+  .dashboard-content {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+.service-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.day-grid {
+  display: grid;
+  grid-auto-columns: minmax(76px, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 3px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+
+.day-button {
+  display: grid;
+  min-height: 60px;
+  place-content: center;
+  gap: 2px;
+  border: 1px solid var(--surface-paper-outline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-paper);
+  cursor: pointer;
+  scroll-snap-align: start;
+  text-align: center;
+}
+
+.day-button span {
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+
+.day-button--selected {
+  border-color: var(--color-steel-blue);
+  background: var(--color-action);
+}
+
+.day-button:focus-visible {
+  outline: 2px solid var(--color-steel-blue);
+  outline-offset: 2px;
+}
+
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.booking-shortcut {
+  position: fixed;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px max(16px, env(safe-area-inset-right))
+    calc(12px + env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  border-top: 1px solid rgba(var(--color-slate-rgb), 0.3);
+  background: var(--color-navy-deep);
+}
+
+.booking-shortcut span {
+  color: var(--color-slate);
+  font-size: 0.8rem;
+}
+
+.booking-shortcut strong {
+  display: block;
+  color: var(--color-paper);
+  font-size: 1.05rem;
+}
+
+.service-meta b {
+  color: #9dbfe9;
 }
 </style>

@@ -1,23 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 
 import { ApiError, apiRequest } from "../services/api";
-import { useAutoDismiss } from "../composables/useAutoDismiss";
+import PasswordField from "../components/PasswordField.vue";
 
 const route = useRoute();
-const router = useRouter();
 const password = ref("");
 const confirmation = ref("");
 const errorMessage = ref("");
 const loading = ref(false);
-useAutoDismiss([errorMessage]);
+const done = ref(false);
 const token = computed(() => String(route.query.token ?? ""));
 
 async function submit() {
   errorMessage.value = "";
   if (!token.value) {
     errorMessage.value = "Link de recuperação inválido.";
+    return;
+  }
+  if (password.value.length < 8) {
+    errorMessage.value = "A senha precisa ter pelo menos 8 caracteres.";
     return;
   }
   if (password.value !== confirmation.value) {
@@ -30,7 +33,7 @@ async function submit() {
       method: "POST",
       body: JSON.stringify({ token: token.value, password: password.value }),
     });
-    await router.push("/login");
+    done.value = true;
   } catch (error) {
     errorMessage.value =
       error instanceof ApiError
@@ -59,11 +62,13 @@ async function submit() {
         <v-alert v-if="errorMessage" type="error" variant="tonal">{{
           errorMessage
         }}</v-alert>
-        <v-form @submit.prevent="submit">
-          <v-text-field
+        <v-alert v-if="done" type="success" variant="tonal"
+          >Senha alterada. Entre com a nova senha.</v-alert
+        >
+        <v-form v-else @submit.prevent="submit">
+          <PasswordField
             v-model="password"
             label="Nova senha"
-            type="password"
             prepend-inner-icon="mdi-lock-outline"
             autocomplete="new-password"
             variant="outlined"
@@ -72,10 +77,9 @@ async function submit() {
             persistent-hint
             required
           />
-          <v-text-field
+          <PasswordField
             v-model="confirmation"
             label="Confirmar senha"
-            type="password"
             prepend-inner-icon="mdi-lock-outline"
             autocomplete="new-password"
             variant="outlined"

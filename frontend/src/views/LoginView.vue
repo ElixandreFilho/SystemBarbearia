@@ -4,16 +4,15 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "../services/api";
 import { useAuthStore } from "../stores/auth";
-import { useAutoDismiss } from "../composables/useAutoDismiss";
+import { errorText } from "../utils/format";
+import PasswordField from "../components/PasswordField.vue";
 
 const router = useRouter();
 const auth = useAuthStore();
 const identifier = ref("");
 const password = ref("");
-const showPassword = ref(false);
 const errorMessage = ref("");
 const loading = ref(false);
-useAutoDismiss([errorMessage]);
 
 async function submit() {
   loading.value = true;
@@ -23,10 +22,12 @@ async function submit() {
       identifier: identifier.value,
       password: password.value,
     });
-    await router.push(auth.user?.role === "ADMIN" ? "/admin" : "/dashboard");
+    await router.push(auth.homePath);
   } catch (error) {
     errorMessage.value =
-      error instanceof ApiError ? error.message : "Não foi possível entrar";
+      error instanceof ApiError && error.status === 401
+        ? "E-mail, telefone ou senha incorretos."
+        : errorText(error, "Não foi possível entrar.");
   } finally {
     loading.value = false;
   }
@@ -61,7 +62,7 @@ async function submit() {
         <v-form @submit.prevent="submit">
           <v-text-field
             v-model="identifier"
-            label="E-mail ou Usuário"
+            label="E-mail ou telefone"
             prepend-inner-icon="mdi-email"
             variant="outlined"
             autocomplete="username"
@@ -69,17 +70,14 @@ async function submit() {
             required
           />
 
-          <v-text-field
+          <PasswordField
             v-model="password"
             label="Senha"
             prepend-inner-icon="mdi-lock"
-            :append-inner-icon="showPassword ? 'mdi-eye' : 'mdi-eye-off'"
-            :type="showPassword ? 'text' : 'password'"
             variant="outlined"
             autocomplete="current-password"
             class="login-field"
             required
-            @click:append-inner="showPassword = !showPassword"
           />
 
           <v-btn type="submit" block class="login-submit" :loading="loading">
@@ -146,7 +144,7 @@ async function submit() {
   width: 48px;
   height: 48px;
   margin: 10px auto;
-  color: var(--color-navy);
+  color: var(--color-steel-blue);
   font-size: 28px;
 }
 
@@ -200,7 +198,7 @@ async function submit() {
   min-height: 48px;
   margin-top: 4px;
   border-radius: 8px !important;
-  background: var(--color-steel-blue) !important;
+  background: var(--color-action) !important;
   color: var(--color-paper) !important;
   font-family: "Manrope", sans-serif;
   font-weight: 600;
@@ -211,7 +209,7 @@ async function submit() {
 }
 
 .login-submit:hover {
-  background: var(--color-steel-blue-hover) !important;
+  background: var(--color-action-hover) !important;
 }
 
 .login-submit:active {
@@ -248,24 +246,25 @@ async function submit() {
 
 @media (max-width: 420px) {
   .login-page {
-    align-items: start;
-    padding: 16px;
-  }
-
-  .login-card {
-    width: 100%;
-  }
-
-  .login-brand {
-    padding-top: 26px;
+    padding-block: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
   }
 
   .login-form-wrap {
-    padding: 20px;
+    padding: 16px 20px 20px;
   }
 
   .login-links {
     justify-content: center;
+  }
+}
+
+/* Celular deitado: pouca altura, então a marca fica ao lado do formulário. */
+@media (max-height: 480px) and (min-width: 560px) {
+  .login-card {
+    display: grid;
+    width: min(100%, 720px);
+    grid-template-columns: 2fr 3fr;
+    align-items: center;
   }
 }
 
