@@ -10,6 +10,7 @@ from app.audit import record_audit
 from app.models import User, UserRole
 from app.schemas import CustomerCreate, CustomerUpdate, UserResponse
 from app.security import hash_password
+from app.sessions import revoke_sessions
 
 router = APIRouter(prefix="/api/v1/admin/customers", tags=["admin-customers"])
 AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
@@ -24,10 +25,13 @@ async def list_customers(
     _: AdminUser,
     db: DbSession,
     search: str | None = Query(default=None, max_length=120),
+    is_active: bool | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
 ) -> list[User]:
-    query = select(User).where(User.role == UserRole.CUSTOMER).order_by(User.created_at.desc()).offset(offset).limit(limit)
+    query = select(User).where(User.role == UserRole.CUSTOMER).order_by(User.created_at.desc(), User.id).offset(offset).limit(limit)
+    if is_active is not None:
+        query = query.where(User.is_active.is_(is_active))
     if search:
         pattern = f"%{search.strip()}%"
         query = query.where(or_(User.full_name.ilike(pattern), User.email.ilike(pattern), User.phone.ilike(pattern)))
@@ -79,6 +83,7 @@ async def update_customer(customer_id: UUID, payload: CustomerUpdate, request: R
         updates["phone"] = updates["phone"].strip()
     if "password" in updates:
         updates["password_hash"] = hash_password(updates.pop("password"))
+        await revoke_sessions(db, customer.id)
     for field, value in updates.items():
         setattr(customer, field, value)
     record_audit(db, request, admin.id, "CUSTOMER_UPDATED", "User", str(customer.id), {"fields": list(updates)})
@@ -97,5 +102,6 @@ async def deactivate_customer(customer_id: UUID, request: Request, admin: AdminU
     if customer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="cliente não encontrado")
     customer.is_active = False
+    await revoke_sessions(db, customer.id)
     record_audit(db, request, admin.id, "CUSTOMER_DEACTIVATED", "User", str(customer.id))
     await db.commit()

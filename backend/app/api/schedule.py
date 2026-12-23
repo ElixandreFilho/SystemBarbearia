@@ -1,8 +1,10 @@
 from datetime import date
+from itertools import pairwise
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -16,6 +18,7 @@ from app.schemas import (
     BusinessHoursResponse,
     SettingsResponse,
     SettingsUpdate,
+    SpecialDateBase,
     SpecialDateCreate,
     SpecialDateResponse,
     SpecialDateUpdate,
@@ -44,6 +47,10 @@ async def update_settings(payload: SettingsUpdate, request: Request, admin: Admi
         db.add(settings)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(settings, field, value)
+    if (settings.lunch_start is None) != (settings.lunch_end is None):
+        raise HTTPException(status_code=422, detail="informe o início e o fim do almoço")
+    if settings.lunch_start is not None and settings.lunch_start >= settings.lunch_end:
+        raise HTTPException(status_code=422, detail="o início do almoço deve ser antes do fim")
     record_audit(db, request, admin.id, "SETTINGS_UPDATED", "BarbershopSettings", "1", {"fields": list(payload.model_dump(exclude_unset=True))})
     await db.commit()
     await db.refresh(settings)
@@ -58,6 +65,11 @@ async def list_business_hours(_: AdminUser, db: DbSession) -> list[BusinessHours
 
 @router.put("/business-hours", response_model=list[BusinessHoursResponse])
 async def replace_business_hours(payload: list[BusinessHoursItem], request: Request, admin: AdminUser, db: DbSession) -> list[BusinessHours]:
+    ordered = sorted(payload, key=lambda item: (item.weekday, item.start_time))
+    if any(a.weekday == b.weekday and b.start_time < a.end_time for a, b in pairwise(ordered)):
+        raise HTTPException(
+            status_code=422, detail="há intervalos sobrepostos no mesmo dia"
+        )
     await db.execute(delete(BusinessHours))
     rows = [BusinessHours(**item.model_dump()) for item in payload]
     db.add_all(rows)
@@ -91,8 +103,15 @@ async def update_special_date(special_date_id: UUID, payload: SpecialDateUpdate,
     row = await db.get(SpecialDate, special_date_id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="data especial não encontrada")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(row, field, value)
+    updates = payload.model_dump(exclude_unset=True)
+    current = {name: getattr(row, name) for name in SpecialDateBase.model_fields}
+    try:
+        merged = SpecialDateBase(**{**current, **updates})
+    except ValidationError as exc:
+        detail = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
+        raise HTTPException(status_code=422, detail=detail) from exc
+    for field in updates:
+        setattr(row, field, getattr(merged, field))
     record_audit(db, request, admin.id, "SPECIAL_DATE_UPDATED", "SpecialDate", str(row.id), payload.model_dump(exclude_unset=True))
     await db.commit()
     await db.refresh(row)

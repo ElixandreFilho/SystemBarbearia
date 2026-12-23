@@ -6,9 +6,14 @@ Sistema web de agendamento para uma barbearia, conforme `BARBEARIA_SYSTEM_SPEC.m
 
 ### Backend e banco
 
+Copie `.env.example` para `.env` e ajuste os valores. Depois:
+
 ```bash
 docker compose up --build
+docker compose exec api alembic upgrade head
 ```
+
+O PostgreSQL só aceita conexões desta máquina (`127.0.0.1:5433`; mude com `DB_PORT` no `.env`).
 
 API: <http://localhost:8000>
 Documentação: <http://localhost:8000/docs>
@@ -22,6 +27,50 @@ npm run dev
 ```
 
 Frontend: <http://localhost:5173>
+
+#### Testar no celular
+
+Com o celular na mesma rede Wi-Fi, troque `192.168.0.10` pelo IP do computador:
+
+1. Em `docker-compose.yml`, acrescente `http://192.168.0.10:5173` a `FRONTEND_ORIGINS` e recrie a API.
+2. Crie `frontend/.env.local` com `VITE_API_BASE_URL=http://192.168.0.10:8000/api/v1`.
+3. Rode `npm run dev:lan` e abra `http://192.168.0.10:5173` no celular.
+
+## Testes e verificações
+
+```bash
+# Backend (dentro de backend/, com `pip install -e ".[dev]"`)
+pytest
+
+# Frontend (dentro de frontend/)
+npm run build   # confere os tipos e gera a versão de produção
+```
+
+Os testes de integração precisam de um PostgreSQL descartável, porque **apagam todas as tabelas**.
+O nome do banco deve conter `test`. Sem a variável, só os testes unitários rodam.
+
+```bash
+docker run -d --rm --name barbearia-test-db -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test \
+  -e POSTGRES_DB=barbearia_test -p 127.0.0.1:55432:5432 postgres:16-alpine
+TEST_DATABASE_URL=postgresql+asyncpg://test:test@127.0.0.1:55432/barbearia_test pytest
+```
+
+No PowerShell, defina a variável antes: `$env:TEST_DATABASE_URL = "..."`.
+
+## Produção
+
+- `ENVIRONMENT=production` e `JWT_SECRET_KEY` com pelo menos 32 caracteres; sem isso a API não inicia.
+- Use HTTPS: o cookie de sessão só é enviado por conexão segura.
+- Atrás de um proxy, defina `FORWARDED_ALLOW_IPS` com o endereço dele. Sem isso, todos os acessos
+  parecem vir do mesmo IP e dividem o mesmo limite de tentativas de login.
+- O limite de tentativas fica na memória de cada processo. Com mais de uma réplica, limite também no proxy.
+- `/docs` fica disponível só em desenvolvimento.
+
+## Regras da agenda
+
+- Um atendimento por vez.
+- A pausa para o almoço é a mesma todos os dias e se configura em Horários (padrão: 12h às 14h). Dá para desligá-la.
+- O cliente agenda até o limite de dias configurado; o administrador pode agendar além dele.
 
 ## Estrutura
 

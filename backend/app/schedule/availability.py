@@ -2,6 +2,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 
+# A barbearia atende um cliente por vez. A configuração antiga de capacidade
+# continua sendo preservada para compatibilidade, mas não pode liberar conflitos.
+MAX_CONCURRENT_APPOINTMENTS = 1
+
+
 @dataclass(frozen=True)
 class TimeInterval:
     start: time

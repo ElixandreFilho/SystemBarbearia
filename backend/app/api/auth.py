@@ -1,14 +1,18 @@
 from datetime import UTC, datetime, timedelta
+from html import escape
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, or_, select
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
+from app import rate_limit
+from app.audit import record_audit
 from app.config import get_settings
 from app.dependencies import DbSession, get_current_user
 from app.models import PasswordResetToken, RefreshToken, User, UserRole
-from app.notifications import send_email
+from app.notifications import deliver_email
 from app.schemas import (
     AuthResponse,
     LoginRequest,
@@ -19,9 +23,18 @@ from app.schemas import (
     UserResponse,
 )
 from app.security import create_access_token, create_opaque_token, hash_password, hash_token, verify_password
+from app.sessions import revoke_sessions
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 REFRESH_COOKIE = "refresh_token"
+# Duas abas podem renovar com o mesmo cookie; fora dessa folga, reuso indica cookie roubado.
+REFRESH_REUSE_LEEWAY = timedelta(seconds=30)
+# Barreira contra ataque distribuído. O limite por IP age bem antes, então um terceiro
+# não consegue bloquear a conta de alguém com poucas tentativas.
+ACCOUNT_LOCK_THRESHOLD = 50
+ACCOUNT_LOCK_DURATION = timedelta(minutes=15)
+# Verificado quando a conta não existe, para que o tempo de resposta não a revele.
+DUMMY_PASSWORD_HASH = hash_password(create_opaque_token())
 
 
 def normalize_email(email: str | None) -> str | None:
@@ -60,29 +73,43 @@ def auth_response(user: User) -> AuthResponse:
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-async def register(payload: RegisterRequest, request: Request, response: Response, db: DbSession) -> AuthResponse:
+async def register(
+    payload: RegisterRequest, request: Request, response: Response, db: DbSession, background: BackgroundTasks
+) -> AuthResponse:
+    rate_limit.register_by_ip.acquire(rate_limit.client_ip(request))
     email = normalize_email(payload.email)
-    phone = payload.phone.strip() if payload.phone else None
-    existing = await db.scalar(select(User).where(or_(func.lower(User.email) == email if email else False, User.phone == phone if phone else False)))
-    if existing:
+    phone = payload.phone
+    conditions = []
+    if email:
+        conditions.append(func.lower(User.email) == email)
+    if phone:
+        conditions.append(User.phone == phone)
+    if await db.scalar(select(User.id).where(or_(*conditions)).limit(1)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="não foi possível criar a conta")
-    user = User(full_name=payload.full_name.strip(), email=email, phone=phone, password_hash=hash_password(payload.password), role=UserRole.CUSTOMER)
+    password_hash = await run_in_threadpool(hash_password, payload.password)
+    user = User(
+        full_name=payload.full_name.strip(),
+        email=email,
+        phone=phone,
+        password_hash=password_hash,
+        role=UserRole.CUSTOMER,
+    )
     db.add(user)
     try:
         await db.flush()
         raw_refresh = await persist_refresh_token(db, user, request)
-        if user.email:
-            await send_email(
-                db,
-                user.email,
-                "REGISTRATION_CONFIRMED",
-                "Cadastro confirmado | Barbearia",
-                f"<p>Olá, {user.full_name}.</p><p>Seu cadastro na barbearia foi confirmado.</p>",
-            )
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="não foi possível criar a conta") from exc
+    if user.email:
+        background.add_task(
+            deliver_email,
+            user.email,
+            "REGISTRATION_CONFIRMED",
+            "Cadastro confirmado | Barbearia",
+            f"<p>Olá, {escape(user.full_name)}.</p><p>Seu cadastro na barbearia foi confirmado.</p>",
+        )
     set_refresh_cookie(response, raw_refresh)
     return auth_response(user)
 
@@ -90,16 +117,31 @@ async def register(payload: RegisterRequest, request: Request, response: Respons
 @router.post("/login", response_model=AuthResponse)
 async def login(payload: LoginRequest, request: Request, response: Response, db: DbSession) -> AuthResponse:
     identifier = payload.identifier.strip()
-    user = await db.scalar(select(User).where(or_(func.lower(User.email) == identifier.lower(), User.phone == identifier)))
-    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
-        if user is not None:
+    ip = rate_limit.client_ip(request)
+    account_key = f"{ip}|{identifier.lower()}"
+    rate_limit.login_by_ip.acquire(ip)
+    rate_limit.login_by_account.acquire(account_key)
+
+    user = await db.scalar(
+        select(User).where(or_(func.lower(User.email) == identifier.lower(), User.phone == identifier)).limit(1)
+    )
+    password_ok = await run_in_threadpool(
+        verify_password, payload.password, user.password_hash if user else DUMMY_PASSWORD_HASH
+    )
+    now = datetime.now(UTC)
+    locked = user is not None and user.locked_until is not None and user.locked_until > now
+    if user is None or not user.is_active or locked or not password_ok:
+        if user is not None and not locked and not password_ok:
             user.failed_login_attempts += 1
-            if user.failed_login_attempts >= 5:
-                user.locked_until = datetime.now(UTC) + timedelta(minutes=15)
+            if user.failed_login_attempts >= ACCOUNT_LOCK_THRESHOLD:
+                user.failed_login_attempts = 0
+                user.locked_until = now + ACCOUNT_LOCK_DURATION
             await db.commit()
+        # Mesma resposta em todos os casos: não revela se a conta existe, está inativa ou bloqueada.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="credenciais inválidas")
-    if user.locked_until and user.locked_until > datetime.now(UTC):
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="conta temporariamente bloqueada")
+
+    rate_limit.login_by_ip.refund(ip)
+    rate_limit.login_by_account.reset(account_key)
     user.failed_login_attempts = 0
     user.locked_until = None
     raw_refresh = await persist_refresh_token(db, user, request)
@@ -109,21 +151,39 @@ async def login(payload: LoginRequest, request: Request, response: Response, db:
 
 
 @router.post("/refresh", response_model=AuthResponse)
-async def refresh(request: Request, response: Response, db: DbSession, refresh_token: Annotated[str | None, Cookie()] = None) -> AuthResponse:
+async def refresh(
+    request: Request, response: Response, db: DbSession, refresh_token: Annotated[str | None, Cookie()] = None
+) -> AuthResponse:
+    invalid_session = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão inválida")
     if not refresh_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão ausente")
-    stored = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_token)).with_for_update())
+    stored = await db.scalar(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_token)).with_for_update()
+    )
     now = datetime.now(UTC)
-    if stored is None or stored.revoked_at is not None or stored.expires_at <= now:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão inválida")
+    if stored is None or stored.expires_at <= now:
+        raise invalid_session
+    if stored.revoked_at is not None:
+        if stored.replaced_by_id is None:
+            raise invalid_session
+        replacement = await db.get(RefreshToken, stored.replaced_by_id)
+        recent = now - stored.revoked_at <= REFRESH_REUSE_LEEWAY
+        if not recent:
+            await revoke_sessions(db, stored.user_id)
+            record_audit(db, request, stored.user_id, "REFRESH_TOKEN_REUSED", "User", str(stored.user_id))
+            await db.commit()
+        if not recent or replacement is None or replacement.revoked_at is not None:
+            raise invalid_session
     user = await db.get(User, stored.user_id)
     if user is None or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão inválida")
-    stored.revoked_at = now
+        raise invalid_session
     new_raw = await persist_refresh_token(db, user, request)
     await db.flush()
-    replacement = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(new_raw)))
-    stored.replaced_by_id = replacement.id if replacement else None
+    if stored.revoked_at is None:
+        stored.revoked_at = now
+        stored.replaced_by_id = await db.scalar(
+            select(RefreshToken.id).where(RefreshToken.token_hash == hash_token(new_raw))
+        )
     await db.commit()
     set_refresh_cookie(response, new_raw)
     return auth_response(user)
@@ -145,14 +205,36 @@ async def me(user: Annotated[User, Depends(get_current_user)]) -> UserResponse:
 
 
 @router.patch("/me", response_model=UserResponse)
-async def update_me(payload: UpdateProfileRequest, user: Annotated[User, Depends(get_current_user)], db: DbSession) -> UserResponse:
+async def update_me(
+    payload: UpdateProfileRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    db: DbSession,
+    refresh_token: Annotated[str | None, Cookie()] = None,
+) -> UserResponse:
     updates = payload.model_dump(exclude_unset=True)
+    current_password = updates.pop("current_password", None)
     if "email" in updates:
         updates["email"] = normalize_email(updates["email"])
-    if "phone" in updates and updates["phone"]:
-        updates["phone"] = updates["phone"].strip()
-    if "password" in updates:
-        updates["password_hash"] = hash_password(updates.pop("password"))
+    if not updates.get("email", user.email) and not updates.get("phone", user.phone):
+        raise HTTPException(status_code=422, detail="informe e-mail ou telefone")
+
+    changes_password = "password" in updates
+    # E-mail recebe a recuperação de senha e ambos servem de login: trocá-los equivale a trocar a senha.
+    changes_login = any(field in updates and updates[field] != getattr(user, field) for field in ("email", "phone"))
+    if changes_password or changes_login:
+        key = f"profile|{user.id}"
+        rate_limit.login_by_account.acquire(key)
+        if not current_password or not await run_in_threadpool(
+            verify_password, current_password, user.password_hash
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="informe sua senha atual corretamente para alterar e-mail, telefone ou senha",
+            )
+        rate_limit.login_by_account.reset(key)
+    if changes_password:
+        updates["password_hash"] = await run_in_threadpool(hash_password, updates.pop("password"))
+        await revoke_sessions(db, user.id, keep_token_hash=hash_token(refresh_token) if refresh_token else None)
     for field, value in updates.items():
         setattr(user, field, value)
     try:
@@ -164,33 +246,62 @@ async def update_me(payload: UpdateProfileRequest, user: Annotated[User, Depends
 
 
 @router.post("/password-reset/request")
-async def request_password_reset(payload: PasswordResetRequest, db: DbSession) -> dict[str, str]:
-    user = await db.scalar(select(User).where(func.lower(User.email) == payload.email.strip().lower()))
-    if user:
+async def request_password_reset(
+    payload: PasswordResetRequest, request: Request, db: DbSession, background: BackgroundTasks
+) -> dict[str, str]:
+    email = payload.email.lower()
+    rate_limit.password_reset_by_ip.acquire(rate_limit.client_ip(request))
+    rate_limit.password_reset_by_account.acquire(email)
+    user = await db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
+    if user and user.email:
         raw_token = create_opaque_token()
-        db.add(PasswordResetToken(user_id=user.id, token_hash=hash_token(raw_token), expires_at=datetime.now(UTC) + timedelta(minutes=30)))
-        if user.email:
-            reset_url = f"{get_settings().app_base_url}/reset-password?token={raw_token}"
-            await send_email(
-                db,
-                user.email,
-                "PASSWORD_RESET_REQUESTED",
-                "Redefinição de senha | Barbearia",
-                f"<p>Olá, {user.full_name}.</p><p><a href=\"{reset_url}\">Redefina sua senha</a>. O link expira em 30 minutos.</p>",
+        now = datetime.now(UTC)
+        await invalidate_reset_tokens(db, user, now)
+        db.add(
+            PasswordResetToken(
+                user_id=user.id, token_hash=hash_token(raw_token), expires_at=now + timedelta(minutes=30)
             )
+        )
         await db.commit()
+        reset_url = f"{get_settings().app_base_url}/reset-password?token={raw_token}"
+        background.add_task(
+            deliver_email,
+            user.email,
+            "PASSWORD_RESET_REQUESTED",
+            "Redefinição de senha | Barbearia",
+            f'<p>Olá, {escape(user.full_name)}.</p><p><a href="{escape(reset_url)}">Redefina sua senha</a>. '
+            "O link expira em 30 minutos.</p>",
+        )
     return {"message": "se os dados estiverem corretos, você receberá instruções para redefinir a senha"}
 
 
+async def invalidate_reset_tokens(db: DbSession, user: User, now: datetime) -> None:
+    await db.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=now)
+    )
+
+
 @router.post("/password-reset/confirm")
-async def confirm_password_reset(payload: PasswordResetConfirm, db: DbSession) -> dict[str, str]:
-    token = await db.scalar(select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(payload.token), PasswordResetToken.used_at.is_(None)))
-    if token is None or token.expires_at <= datetime.now(UTC):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="token inválido ou expirado")
+async def confirm_password_reset(payload: PasswordResetConfirm, request: Request, db: DbSession) -> dict[str, str]:
+    rate_limit.password_reset_by_ip.acquire(f"confirm|{rate_limit.client_ip(request)}")
+    invalid_token = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="token inválido ou expirado")
+    now = datetime.now(UTC)
+    token = await db.scalar(
+        select(PasswordResetToken)
+        .where(PasswordResetToken.token_hash == hash_token(payload.token), PasswordResetToken.used_at.is_(None))
+        .with_for_update()
+    )
+    if token is None or token.expires_at <= now:
+        raise invalid_token
     user = await db.get(User, token.user_id)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="token inválido ou expirado")
-    user.password_hash = hash_password(payload.password)
-    token.used_at = datetime.now(UTC)
+    if user is None or not user.is_active:
+        raise invalid_token
+    user.password_hash = await run_in_threadpool(hash_password, payload.password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    await invalidate_reset_tokens(db, user, now)
+    await revoke_sessions(db, user.id)
     await db.commit()
     return {"message": "senha redefinida com sucesso"}

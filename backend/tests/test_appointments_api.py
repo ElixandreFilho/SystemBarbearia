@@ -1,0 +1,231 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from uuid import uuid4
+
+import pytest
+
+MINE = "/api/v1/appointments"
+ADMIN = "/api/v1/admin/appointments"
+
+
+@pytest.fixture
+def ana(api):
+    return api.headers("ana@example.com")
+
+
+@pytest.fixture
+def admin(api):
+    return api.headers("admin@example.com")
+
+
+def book(api, headers, day, start, service="Corte", key=None):
+    return api.client.post(
+        MINE,
+        json={"date": str(day), "start_time": start, "service_ids": [api.service(service)]},
+        headers={**headers, "Idempotency-Key": key or str(uuid4())},
+    )
+
+
+def admin_book(api, headers, day, start, customer="Ana", service="Corte", replace=()):
+    return api.client.post(
+        ADMIN,
+        json={
+            "customer_id": api.customer(customer),
+            "date": str(day),
+            "start_time": start,
+            "service_ids": [api.service(service)],
+            "replace_appointment_ids": list(replace),
+        },
+        headers=headers,
+    )
+
+
+def test_booking_returns_services_and_notifies(api, ana, tomorrow):
+    response = book(api, ana, tomorrow, "09:00")
+    assert response.status_code == 201
+    assert response.json()["service_ids"] == [api.service("Corte")]
+    assert response.json()["end_time"] == "09:30:00"
+    assert api.emails == [("ana@example.com", "APPOINTMENT_CONFIRMED")]
+
+
+def test_retry_with_same_key_does_not_duplicate(api, ana, tomorrow):
+    first, second = (book(api, ana, tomorrow, "09:00", key="mesma") for _ in range(2))
+    assert first.json() == second.json()
+    assert len(api.client.get(f"{MINE}/me", headers=ana).json()) == 1
+    assert len(api.emails) == 1
+
+
+def test_only_one_of_many_concurrent_bookings_wins(api, tomorrow):
+    people = [api.headers(f"{name}@example.com") for name in ("ana", "bruno", "carla")] * 2
+    with ThreadPoolExecutor(6) as pool:
+        codes = sorted(pool.map(lambda headers: book(api, headers, tomorrow, "09:00").status_code, people))
+    assert codes == [201] + [409] * 5
+
+
+def test_lunch_and_closing_time_are_respected(api, ana, tomorrow):
+    assert book(api, ana, tomorrow, "11:30", "Barba").status_code == 409
+    assert book(api, ana, tomorrow, "13:00").status_code == 409
+    assert book(api, ana, tomorrow, "18:30", "Barba").status_code == 409
+
+
+def test_lunch_break_is_configurable(api, ana, admin, tomorrow):
+    def patch(**payload):
+        return api.client.patch("/api/v1/admin/settings", json=payload, headers=admin)
+
+    hours = [{"weekday": day, "start_time": "08:00", "end_time": "19:00"} for day in range(7)]
+    assert api.client.put("/api/v1/admin/business-hours", json=hours, headers=admin).status_code == 200
+    assert book(api, ana, tomorrow, "12:00").status_code == 409
+
+    moved = patch(lunch_start="13:00", lunch_end="14:00")
+    assert (moved.json()["lunch_start"], moved.json()["lunch_end"]) == ("13:00:00", "14:00:00")
+    assert book(api, ana, tomorrow, "12:30", "Barba").status_code == 409
+    assert book(api, ana, tomorrow, "12:00").status_code == 201
+    assert admin_book(api, admin, tomorrow, "13:00").status_code == 409
+
+    assert patch(lunch_start=None).status_code == 422
+    assert patch(lunch_start="15:00").status_code == 422
+    assert patch(name="Outro nome").json()["lunch_start"] == "13:00:00"
+
+    assert patch(lunch_start=None, lunch_end=None).status_code == 200
+    assert admin_book(api, admin, tomorrow, "13:00").status_code == 201
+
+
+def test_only_admin_can_book_beyond_the_window(api, ana, admin, today):
+    later = today + timedelta(days=10)
+    assert book(api, ana, later, "09:00").status_code == 409
+    assert admin_book(api, admin, later, "09:00").status_code == 201
+    assert admin_book(api, admin, today - timedelta(days=1), "09:00").status_code == 409
+
+
+def test_customer_cannot_touch_or_probe_other_appointments(api, ana, tomorrow):
+    appointment_id = book(api, ana, tomorrow, "09:00").json()["id"]
+    bruno = api.headers("bruno@example.com")
+    assert api.client.delete(f"{MINE}/{appointment_id}", headers=bruno).status_code == 404
+    edit = {"service_ids": [api.service("Barba")]}
+    assert api.client.patch(f"{MINE}/{appointment_id}", json=edit, headers=bruno).status_code == 404
+    params = {"date": str(tomorrow), "service_ids": api.service("Corte"), "exclude_appointment_id": appointment_id}
+    assert "09:00:00" in api.client.get("/api/v1/availability", params=params, headers=ana).json()["slots"]
+    assert "09:00:00" not in api.client.get("/api/v1/availability", params=params, headers=bruno).json()["slots"]
+
+
+def test_replacement_warns_and_audits_the_replaced_customer(api, ana, admin, tomorrow):
+    replaced = book(api, ana, tomorrow, "09:00").json()["id"]
+    assert admin_book(api, admin, tomorrow, "09:00", "Bruno").status_code == 409
+    api.emails.clear()
+    assert admin_book(api, admin, tomorrow, "09:00", "Bruno", replace=[replaced]).status_code == 201
+    assert api.emails == [
+        ("ana@example.com", "APPOINTMENT_CANCELLED"),
+        ("bruno@example.com", "APPOINTMENT_CONFIRMED"),
+    ]
+    assert api.sql("SELECT entity_id FROM audit_logs WHERE action='APPOINTMENT_REPLACED'") == [(replaced,)]
+
+
+def test_failed_replacement_changes_nothing(api, ana, admin, tomorrow):
+    first = book(api, ana, tomorrow, "09:00").json()["id"]
+    assert admin_book(api, admin, tomorrow, "09:30", "Carla").status_code == 201
+    api.emails.clear()
+    assert admin_book(api, admin, tomorrow, "09:00", "Bruno", "Barba", [first]).status_code == 409
+    assert api.sql("SELECT status::text FROM appointments WHERE id = :id", id=first) == [("CONFIRMED",)]
+    assert api.emails == []
+
+
+def test_reorder_validates_the_day_and_notifies(api, admin, tomorrow):
+    def reorder(*ids):
+        payload = {"date": str(tomorrow), "appointment_ids": ids}
+        return api.client.post(f"{ADMIN}/reorder", json=payload, headers=admin)
+
+    short = admin_book(api, admin, tomorrow, "11:30", "Ana").json()["id"]
+    long = admin_book(api, admin, tomorrow, "09:00", "Bruno", "Barba").json()["id"]
+    other = admin_book(api, admin, tomorrow, "14:00", "Carla", "Barba").json()["id"]
+    api.emails.clear()
+    assert reorder(short, long).status_code == 409  # 11:30–12:30 invade o almoço
+    assert api.emails == []
+    assert reorder(other, long).status_code == 200
+    assert sorted(api.emails) == [
+        ("bruno@example.com", "APPOINTMENT_RESCHEDULED"),
+        ("carla@example.com", "APPOINTMENT_RESCHEDULED"),
+    ]
+
+
+def test_admin_reschedule_notifies_only_when_time_changes(api, admin, tomorrow):
+    created = admin_book(api, admin, tomorrow, "09:00").json()
+    api.emails.clear()
+    payload = {"date": str(tomorrow), "start_time": "09:00", "service_ids": created["service_ids"], "notes": "oi"}
+    url = f"{ADMIN}/{created['id']}"
+    assert api.client.patch(url, json=payload, headers=admin).status_code == 200
+    assert api.emails == []
+    moved = api.client.patch(url, json={**payload, "start_time": "10:00"}, headers=admin)
+    assert moved.json()["end_time"] == "10:30:00"
+    assert api.emails == [("ana@example.com", "APPOINTMENT_RESCHEDULED")]
+
+
+def test_status_transitions(api, admin, today, tomorrow):
+    future = admin_book(api, admin, tomorrow, "09:00").json()["id"]
+    assert api.client.patch(f"{ADMIN}/{future}/complete", headers=admin).status_code == 409
+    assert api.client.patch(f"{ADMIN}/{future}/no-show", headers=admin).status_code == 409
+    api.sql("UPDATE appointments SET date = :day", day=today - timedelta(days=1))
+    assert api.client.get(ADMIN, headers=admin).json()[0]["possible_no_show"] is True
+    assert api.client.patch(f"{ADMIN}/{future}/no-show", headers=admin).json()["status"] == "NO_SHOW"
+    assert api.client.patch(f"{ADMIN}/{future}/complete", headers=admin).status_code == 409
+
+
+def test_list_filters_and_dashboard_period(api, admin, today, tomorrow):
+    admin_book(api, admin, tomorrow, "09:00", "Ana", "Corte")
+    admin_book(api, admin, today + timedelta(days=5), "09:00", "Bruno", "Barba")
+    params = {"from": str(today), "to": str(tomorrow)}
+    listed = api.client.get(ADMIN, params=params, headers=admin).json()
+    assert [(item["customer_name"], item["service_names"]) for item in listed] == [("Ana", ["Corte"])]
+    newest = api.client.get(ADMIN, params={"order": "desc", "limit": 1}, headers=admin).json()
+    assert [item["customer_name"] for item in newest] == ["Bruno"]
+    dashboard = api.client.get(f"{ADMIN}/dashboard", params=params, headers=admin).json()
+    assert dashboard["total_revenue_cents"] == 4000
+    assert dashboard["popular_services"] == [{"name": "Corte", "bookings": 1}]
+    assert dashboard["daily_bookings"] == [{"date": str(tomorrow), "bookings": 1}]
+
+
+def test_booking_rules_follow_the_shop_settings(api, ana, admin, today):
+    api.client.patch("/api/v1/admin/settings", json={"booking_window_days": 7}, headers=admin)
+    rules = api.client.get("/api/v1/booking-rules", headers=ana).json()
+    assert rules == {"today": str(today), "booking_window_days": 7, "min_cancellation_notice_minutes": 60}
+
+
+def test_customer_list_can_hide_inactive(api, admin):
+    api.sql("UPDATE users SET is_active = false WHERE full_name = 'Ana'")
+    names = [
+        item["full_name"]
+        for item in api.client.get("/api/v1/admin/customers?is_active=true", headers=admin).json()
+    ]
+    assert sorted(names) == ["Bruno", "Carla"]
+
+
+def test_listing_uses_a_constant_number_of_queries(api, admin, tomorrow):
+    from sqlalchemy import event
+
+    from app.db import engine
+
+    counter = []
+    event.listen(engine.sync_engine, "before_cursor_execute", lambda *_: counter.append(1))
+    totals = []
+    for start in ("08:00", "09:00", "10:00"):
+        admin_book(api, admin, tomorrow, start)
+        counter.clear()
+        api.client.get(ADMIN, headers=admin)
+        totals.append(len(counter))
+    assert len(set(totals)) == 1
+
+
+def test_schedule_configuration_is_validated(api, admin, tomorrow):
+    special = "/api/v1/admin/special-dates"
+    created = api.client.post(special, json={"date": str(tomorrow), "is_closed": True}, headers=admin).json()
+    url = f"{special}/{created['id']}"
+    assert api.client.patch(url, json={"custom_open_time": "09:00"}, headers=admin).status_code == 422
+    assert api.client.get(special, headers=admin).status_code == 200
+    fixed = {"is_closed": False, "custom_open_time": "09:00", "custom_close_time": "11:00"}
+    assert api.client.patch(url, json=fixed, headers=admin).status_code == 200
+    overlapping = [
+        {"weekday": 0, "start_time": "08:00", "end_time": "12:00"},
+        {"weekday": 0, "start_time": "11:00", "end_time": "13:00"},
+    ]
+    hours = "/api/v1/admin/business-hours"
+    assert api.client.put(hours, json=overlapping, headers=admin).status_code == 422
+    assert len(api.client.get(hours, headers=admin).json()) == 14

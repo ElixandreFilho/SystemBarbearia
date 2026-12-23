@@ -1,15 +1,56 @@
 from datetime import date, datetime, time
+from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from app.models import UserRole
 
 
+def blank_to_none(value: object) -> object:
+    return (value.strip() or None) if isinstance(value, str) else value
+
+
+def validate_timezone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (KeyError, ValueError, OSError) as exc:
+        raise ValueError("fuso horário inválido; use, por exemplo, America/Fortaleza") from exc
+    return value
+
+
+Email = Annotated[str, Field(max_length=320, pattern=r"^[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+$")]
+OptionalEmail = Annotated[Email | None, BeforeValidator(blank_to_none)]
+OptionalPhone = Annotated[Annotated[str, Field(max_length=30)] | None, BeforeValidator(blank_to_none)]
+NULLABLE_PATCH_FIELDS = {
+    "email",
+    "phone",
+    "description",
+    "custom_open_time",
+    "custom_close_time",
+    "label",
+    "current_password",
+    "lunch_start",
+    "lunch_end",
+}
+
+
+class PatchModel(BaseModel):
+    """Em PATCH, omitir um campo o preserva; null só vale para os campos opcionais."""
+
+    @model_validator(mode="after")
+    def reject_nulls(self) -> "PatchModel":
+        for name in self.model_fields_set - NULLABLE_PATCH_FIELDS:
+            if getattr(self, name) is None:
+                raise ValueError(f"o campo {name} não pode ser vazio")
+        return self
+
+
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
-    email: str | None = Field(default=None, max_length=320)
-    phone: str | None = Field(default=None, max_length=30)
+    email: OptionalEmail = None
+    phone: OptionalPhone = None
     password: str = Field(min_length=8, max_length=128)
 
     @model_validator(mode="after")
@@ -41,15 +82,16 @@ class AuthResponse(BaseModel):
     user: UserResponse
 
 
-class UpdateProfileRequest(BaseModel):
+class UpdateProfileRequest(PatchModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
-    email: str | None = Field(default=None, max_length=320)
-    phone: str | None = Field(default=None, max_length=30)
+    email: OptionalEmail = None
+    phone: OptionalPhone = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+    current_password: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class PasswordResetRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
+    email: Annotated[Email, BeforeValidator(blank_to_none)]
 
 
 class PasswordResetConfirm(BaseModel):
@@ -74,7 +116,7 @@ class ServiceCreate(ServiceBase):
     pass
 
 
-class ServiceUpdate(BaseModel):
+class ServiceUpdate(PatchModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     price_cents: int | None = Field(default=None, ge=0)
@@ -102,17 +144,21 @@ class SettingsResponse(BaseModel):
     min_cancellation_notice_minutes: int
     no_show_grace_minutes: int
     slot_granularity_minutes: int
+    lunch_start: time | None
+    lunch_end: time | None
     updated_at: datetime
 
 
-class SettingsUpdate(BaseModel):
+class SettingsUpdate(PatchModel):
     name: str | None = Field(default=None, min_length=2, max_length=160)
-    timezone: str | None = Field(default=None, min_length=3, max_length=64)
+    timezone: Annotated[str, AfterValidator(validate_timezone)] | None = Field(default=None, max_length=64)
     capacity: int | None = Field(default=None, ge=1, le=100)
     booking_window_days: int | None = Field(default=None, ge=0, le=30)
     min_cancellation_notice_minutes: int | None = Field(default=None, ge=0, le=10080)
     no_show_grace_minutes: int | None = Field(default=None, ge=0, le=1440)
     slot_granularity_minutes: int | None = Field(default=None, ge=5, le=60)
+    lunch_start: time | None = None
+    lunch_end: time | None = None
 
 
 class BusinessHoursItem(BaseModel):
@@ -155,7 +201,7 @@ class SpecialDateCreate(SpecialDateBase):
     pass
 
 
-class SpecialDateUpdate(BaseModel):
+class SpecialDateUpdate(PatchModel):
     is_closed: bool | None = None
     custom_open_time: time | None = None
     custom_close_time: time | None = None
@@ -196,22 +242,32 @@ class AvailabilityResponse(BaseModel):
     date: date
     duration_minutes: int
     slots: list[time]
+    occupied_slots: list[time] = Field(default_factory=list)
+
+
+class BookingRulesResponse(BaseModel):
+    """Regras que o cliente precisa conhecer para montar a tela de agendamento."""
+
+    today: date
+    booking_window_days: int
+    min_cancellation_notice_minutes: int
 
 
 class AppointmentCreate(BaseModel):
     date: date
     start_time: time
-    service_ids: list[UUID] = Field(min_length=1)
+    service_ids: list[UUID] = Field(min_length=1, max_length=20)
     notes: str | None = Field(default=None, max_length=2000)
 
 
 class AppointmentUpdate(BaseModel):
-    service_ids: list[UUID] = Field(min_length=1)
+    service_ids: list[UUID] = Field(min_length=1, max_length=20)
     notes: str | None = Field(default=None, max_length=2000)
 
 
 class AdminAppointmentCreate(AppointmentCreate):
     customer_id: UUID
+    replace_appointment_ids: list[UUID] = Field(default_factory=list)
 
 
 class AdminAppointmentReorder(BaseModel):
@@ -229,7 +285,7 @@ class AdminAppointmentUpdate(BaseModel):
     customer_id: UUID | None = None
     date: date
     start_time: time
-    service_ids: list[UUID] = Field(min_length=1)
+    service_ids: list[UUID] = Field(min_length=1, max_length=20)
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -259,13 +315,20 @@ class PopularServiceResponse(BaseModel):
     bookings: int
 
 
+class DailyBookingsResponse(BaseModel):
+    date: date
+    bookings: int
+
+
 class AdminDashboardResponse(BaseModel):
     total_appointments: int
     confirmed_appointments: int
     completed_appointments: int
     cancelled_appointments: int
     total_revenue_cents: int
+    no_show_appointments: int
     popular_services: list[PopularServiceResponse]
+    daily_bookings: list[DailyBookingsResponse]
 
 
 class CancelAppointmentRequest(BaseModel):
@@ -274,8 +337,8 @@ class CancelAppointmentRequest(BaseModel):
 
 class CustomerCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
-    email: str | None = Field(default=None, max_length=320)
-    phone: str | None = Field(default=None, max_length=30)
+    email: OptionalEmail = None
+    phone: OptionalPhone = None
     password: str = Field(min_length=8, max_length=128)
 
     @model_validator(mode="after")
@@ -285,9 +348,9 @@ class CustomerCreate(BaseModel):
         return self
 
 
-class CustomerUpdate(BaseModel):
+class CustomerUpdate(PatchModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
-    email: str | None = Field(default=None, max_length=320)
-    phone: str | None = Field(default=None, max_length=30)
+    email: OptionalEmail = None
+    phone: OptionalPhone = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     is_active: bool | None = None
