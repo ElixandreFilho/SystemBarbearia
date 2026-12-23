@@ -24,7 +24,8 @@ watch(
   <v-app>
     <v-app-bar v-if="auth.user" class="global-app-bar">
       <v-app-bar-title class="global-brand"
-        ><span class="global-brand-mark" aria-hidden="true">✂</span
+        ><span class="global-brand-mark" aria-hidden="true"
+          ><v-icon icon="mdi-content-cut" size="17" /></span
         ><span>Barber<span>Shop</span></span></v-app-bar-title
       >
       <div class="global-user" :title="auth.user.full_name">

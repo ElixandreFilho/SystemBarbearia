@@ -720,7 +720,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
     >
       <v-card class="edit-dialog">
         <v-card-title>Atualizar agendamento</v-card-title>
-        <v-card-text>
+        <v-card-text class="dialog-fields">
           <p class="edit-dialog-intro">
             O horário permanece
             {{
@@ -737,7 +737,8 @@ onBeforeUnmount(() => panelObserver?.disconnect());
             item-value="id"
             multiple
             chips
-            variant="outlined"
+            variant="filled"
+            hide-details
           />
           <div class="edit-summary">
             <span>{{ editTotalDuration }} minutos</span>
@@ -747,11 +748,12 @@ onBeforeUnmount(() => panelObserver?.disconnect());
             v-model="editNotes"
             label="Observações (opcional)"
             rows="3"
-            variant="outlined"
+            variant="filled"
+            hide-details
           />
         </v-card-text>
         <v-card-actions>
-          <v-btn variant="text" @click="editingAppointment = null"
+          <v-btn class="secondary-button" @click="editingAppointment = null"
             >Voltar</v-btn
           >
           <v-btn
@@ -1005,7 +1007,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
 }
 .slot-button {
   border-color: var(--surface-paper-outline) !important;
-  border-radius: 4px !important;
+  border-radius: var(--radius-control) !important;
   color: var(--paper) !important;
   text-transform: none;
 }
@@ -1015,7 +1017,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
 }
 .book-button {
   min-height: 48px;
-  border-radius: var(--radius-sm) !important;
+  border-radius: var(--radius-control) !important;
   background: var(--color-action) !important;
   color: var(--paper) !important;
   text-transform: none;
@@ -1033,11 +1035,6 @@ onBeforeUnmount(() => panelObserver?.disconnect());
   color: var(--steel-blue);
   text-transform: none;
 }
-.edit-dialog {
-  border: 1px solid var(--hairline) !important;
-  border-radius: 8px !important;
-  background: var(--paper) !important;
-}
 .edit-dialog-intro {
   margin: 0 0 20px;
   color: var(--slate);
@@ -1046,7 +1043,6 @@ onBeforeUnmount(() => panelObserver?.disconnect());
 .edit-summary {
   display: flex;
   justify-content: space-between;
-  margin: 4px 0 18px;
   color: var(--slate);
 }
 .edit-summary strong {
@@ -1122,22 +1118,11 @@ onBeforeUnmount(() => panelObserver?.disconnect());
 .empty-slots {
   color: var(--color-slate);
 }
-.edit-dialog {
-  background: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-.edit-dialog :deep(.v-card-title),
-.edit-dialog :deep(.v-label),
-.edit-dialog :deep(input),
-.edit-dialog :deep(textarea) {
-  color: #172033;
-}
-.edit-dialog-intro,
 .edit-summary {
-  color: #64748b;
+  color: #b4becd;
 }
 .edit-summary strong {
-  color: #172033;
+  color: var(--color-paper);
 }
 .booking-panel :deep(.v-field) {
   background: rgba(var(--color-ink-rgb), 0.32);
@@ -1216,15 +1201,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
     gap: 10px;
   }
 
-  .edit-dialog :deep(.v-card-actions) {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-inline: 16px;
-  }
 
-  .edit-dialog :deep(.v-card-actions) .v-btn {
-    flex: 1 1 140px;
-  }
 }
 
 @media (max-width: 360px) {
@@ -1359,7 +1336,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
   margin-bottom: 20px;
   padding: 16px;
   border: 1px dashed var(--color-steel-blue);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   color: var(--paper);
 }
 .partial-box p {
@@ -1383,7 +1360,7 @@ onBeforeUnmount(() => panelObserver?.disconnect());
   min-height: 48px;
   padding: 8px 12px;
   border: 1px solid var(--surface-paper-outline);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   text-align: left;
 }
 .partial-service span {

@@ -156,7 +156,7 @@ const adminSection = ref("appointments");
 const moreMenuOpen = ref(false);
 const calendarDate = ref(formatDate(new Date()));
 const clientsPanelOpen = ref(false);
-const appointmentsListView = ref(true);
+const appointmentsListView = ref(false);
 const manualPanelRef = ref<HTMLElement | null>(null);
 const appointmentServiceFilter = ref("");
 const draggedAppointmentId = ref<string | null>(null);
@@ -287,17 +287,16 @@ const activeServices = () =>
   services.value.filter((service) => service.is_active);
 const serviceOptionTitle = (service: Service) =>
   `${service.name} · ${formatMoney(service.price_cents)}`;
-const visibleAppointments = computed(() => {
-  const filtered = !appointmentServiceFilter.value
-    ? appointments.value
-    : appointments.value.filter((appointment) =>
-        appointment.service_names.includes(appointmentServiceFilter.value),
-      );
-  return [...filtered].sort(
-    (a, b) =>
-      Number(a.status === "CANCELLED") - Number(b.status === "CANCELLED"),
-  );
-});
+/** Cancelado sai da lista e do calendário; só aparece quando o filtro pede. */
+const visibleAppointments = computed(() =>
+  appointments.value.filter(
+    (appointment) =>
+      (filterStatus.value === "CANCELLED" ||
+        appointment.status !== "CANCELLED") &&
+      (!appointmentServiceFilter.value ||
+        appointment.service_names.includes(appointmentServiceFilter.value)),
+  ),
+);
 const activeCalendarStatuses = ["PENDING", "CONFIRMED", "COMPLETED", "NO_SHOW"];
 const isActive = (appointment: AdminAppointment) =>
   ["PENDING", "CONFIRMED"].includes(appointment.status);
@@ -1246,7 +1245,7 @@ async function confirmPendingAction() {
         },
         token(),
       );
-      successMessage.value = "Agendamento cancelado.";
+      successMessage.value = "Agendamento cancelado e horário liberado.";
     } else if (action.type === "no-show") {
       await apiRequest<AdminAppointment>(
         `/admin/appointments/${action.appointment.id}/no-show`,
@@ -1260,7 +1259,7 @@ async function confirmPendingAction() {
         { method: "PATCH" },
         token(),
       );
-      successMessage.value = "Atendimento concluído.";
+      successMessage.value = "Serviço concluído.";
     }
     await loadAppointments();
   } catch (error) {
@@ -1316,8 +1315,8 @@ const pendingActionText = computed(() => {
       message: `Deseja cancelar o agendamento de ${name}? O cliente será avisado por e-mail, se tiver um cadastrado.`,
     },
     complete: {
-      title: "Concluir atendimento?",
-      message: `Deseja marcar o atendimento de ${name} como concluído?`,
+      title: "Serviço concluído?",
+      message: `Confirma que o serviço de ${name} foi concluído?`,
     },
     "no-show": {
       title: "Cliente não compareceu?",
@@ -1355,11 +1354,26 @@ async function finishAppointmentSwipe(appointment: AdminAppointment) {
   swipeStartX.value = null;
   swipeAppointmentId.value = null;
   swipeOffset.value = 0;
-  if (Math.abs(distance) < 90) return;
-  if (distance > 0 && canComplete(appointment))
-    completeAppointment(appointment);
-  if (distance < 0 && ["PENDING", "CONFIRMED"].includes(appointment.status))
-    cancelAdminAppointment(appointment);
+  if (Math.abs(distance) < SWIPE_TRIGGER || !isActive(appointment)) return;
+  if (distance > 0) cancelAdminAppointment(appointment);
+  else if (canComplete(appointment)) completeAppointment(appointment);
+  else errorMessage.value = completeBlockedText(appointment);
+}
+
+const SWIPE_TRIGGER = 90;
+
+/** Para a esquerda conclui; para a direita cancela. */
+function swipeDirection(appointment: AdminAppointment) {
+  if (swipeAppointmentId.value !== appointment.id || !isActive(appointment))
+    return "";
+  if (swipeOffset.value > 8) return "cancel";
+  if (swipeOffset.value < -8)
+    return canComplete(appointment) ? "complete" : "blocked";
+  return "";
+}
+
+function completeBlockedText(appointment: AdminAppointment) {
+  return `O serviço só pode ser concluído no dia do atendimento (${formatDateLabel(appointment.date)}).`;
 }
 
 async function saveService() {
@@ -1825,42 +1839,36 @@ onMounted(async () => {
                 <span>Gerencie os horários e atendimentos da barbearia</span>
               </div>
               <div class="calendar-actions">
-                <v-btn
-                  variant="outlined"
-                  color="slate"
-                  @click="shiftCalendar(-7)"
-                  aria-label="Semana anterior"
-                  ><v-icon icon="mdi-chevron-left"
-                /></v-btn>
-                <strong>{{ calendarRangeLabel }}</strong>
-                <v-btn
-                  variant="outlined"
-                  color="slate"
-                  @click="shiftCalendar(7)"
-                  aria-label="Próxima semana"
-                  ><v-icon icon="mdi-chevron-right"
-                /></v-btn>
-                <v-btn
-                  class="new-appointment-button"
-                  prepend-icon="mdi-plus"
-                  @click="startNewAppointment"
-                  >Novo horário</v-btn
-                >
-                <div class="view-toggle">
+                <div class="view-toggle" role="group" aria-label="Visualização">
                   <v-btn
                     :class="{ 'view-toggle-active': !appointmentsListView }"
+                    :aria-pressed="!appointmentsListView"
                     prepend-icon="mdi-calendar-month-outline"
                     @click="setAppointmentsView(false)"
                     >Calendário</v-btn
                   ><v-btn
                     :class="{ 'view-toggle-active': appointmentsListView }"
+                    :aria-pressed="appointmentsListView"
                     prepend-icon="mdi-format-list-bulleted"
                     @click="setAppointmentsView(true)"
                     >Lista</v-btn
                   >
                 </div>
                 <v-btn
-                  class="clients-toggle-button"
+                  class="secondary-button"
+                  @click="shiftCalendar(-7)"
+                  aria-label="Semana anterior"
+                  ><v-icon icon="mdi-chevron-left"
+                /></v-btn>
+                <strong>{{ calendarRangeLabel }}</strong>
+                <v-btn
+                  class="secondary-button"
+                  @click="shiftCalendar(7)"
+                  aria-label="Próxima semana"
+                  ><v-icon icon="mdi-chevron-right"
+                /></v-btn>
+                <v-btn
+                  class="secondary-button clients-toggle-button"
                   prepend-icon="mdi-account-group-outline"
                   @click="clientsPanelOpen = true"
                   >Lista de clientes</v-btn
@@ -1872,6 +1880,8 @@ onMounted(async () => {
               ><span><i class="legend-dot legend-dot--available" />Livre</span
               ><span
                 ><i class="legend-dot legend-dot--pending" />Pré-agendado</span
+              ><span class="calendar-tip"
+                >Toque em um horário livre para agendar.</span
               >
             </div>
             <v-progress-linear
@@ -1993,21 +2003,29 @@ onMounted(async () => {
                 <span>Visualização em lista dos atendimentos</span>
               </div>
               <div class="calendar-actions">
-                <div class="view-toggle">
+                <div class="view-toggle" role="group" aria-label="Visualização">
                   <v-btn
-                    :class="{ 'view-toggle-active': appointmentsListView }"
-                    prepend-icon="mdi-format-list-bulleted"
-                    @click="setAppointmentsView(true)"
-                    >Lista</v-btn
-                  ><v-btn
                     :class="{ 'view-toggle-active': !appointmentsListView }"
+                    :aria-pressed="!appointmentsListView"
                     prepend-icon="mdi-calendar-month-outline"
                     @click="setAppointmentsView(false)"
                     >Calendário</v-btn
+                  ><v-btn
+                    :class="{ 'view-toggle-active': appointmentsListView }"
+                    :aria-pressed="appointmentsListView"
+                    prepend-icon="mdi-format-list-bulleted"
+                    @click="setAppointmentsView(true)"
+                    >Lista</v-btn
                   >
                 </div>
                 <v-btn
-                  class="clients-toggle-button"
+                  class="new-appointment-button"
+                  prepend-icon="mdi-plus"
+                  @click="startNewAppointment"
+                  >Novo horário</v-btn
+                >
+                <v-btn
+                  class="secondary-button clients-toggle-button"
                   prepend-icon="mdi-account-group-outline"
                   @click="clientsPanelOpen = true"
                   >Lista de clientes</v-btn
@@ -2040,7 +2058,7 @@ onMounted(async () => {
                 v-model="filterStatus"
                 label="Status"
                 :items="[
-                  { title: 'Todos', value: '' },
+                  { title: 'Todos (sem cancelados)', value: '' },
                   { title: 'Confirmados', value: 'CONFIRMED' },
                   { title: 'Concluídos', value: 'COMPLETED' },
                   { title: 'Cancelados', value: 'CANCELLED' },
@@ -2063,7 +2081,7 @@ onMounted(async () => {
               >
             </div>
             <p v-if="visibleAppointments.some(isActive)" class="swipe-hint">
-              Deslize um cartão para a direita para concluir ou para a esquerda
+              Deslize um cartão para a esquerda para concluir ou para a direita
               para cancelar.
             </p>
             <v-progress-linear
@@ -2082,117 +2100,161 @@ onMounted(async () => {
               <div
                 v-for="appointment in visibleAppointments"
                 :key="`list-${appointment.id}`"
-                class="appointment-list-card"
-                :class="{
-                  'appointment-list-card--swiping':
-                    swipeAppointmentId === appointment.id,
-                  'appointment-list-card--completed':
-                    appointment.status === 'COMPLETED',
-                }"
-                :style="
-                  swipeAppointmentId === appointment.id
-                    ? { transform: `translateX(${swipeOffset}px)` }
-                    : undefined
-                "
-                @pointerdown="beginAppointmentSwipe($event, appointment)"
-                @pointermove="moveAppointmentSwipe($event, appointment)"
-                @pointerup="finishAppointmentSwipe(appointment)"
-                @pointercancel="
-                  swipeStartX = null;
-                  swipeAppointmentId = null;
-                  swipeOffset = 0;
+                class="swipe-row"
+                :class="
+                  swipeDirection(appointment) &&
+                  `swipe-row--${swipeDirection(appointment)}`
                 "
               >
-                <div class="appointment-list-avatar">
-                  <span>{{
-                    appointment.customer_name.trim().charAt(0).toUpperCase()
-                  }}</span>
-                </div>
-                <div class="appointment-list-person">
-                  <strong>{{ appointment.customer_name }}</strong><small>{{
-                    formatMoney(appointment.total_price_cents)
-                  }}</small>
-                </div>
-                <div
-                  class="appointment-list-field appointment-list-field--service"
-                >
-                  <span>Serviço</span
-                  ><strong>{{ appointment.service_names.join(" · ") }}</strong
-                  ><small>{{ appointment.total_duration_minutes }} min</small>
-                </div>
-                <div
-                  class="appointment-list-field appointment-list-field--date"
-                >
-                  <span>Data</span
-                  ><strong>{{ formatDateLabel(appointment.date) }}</strong>
-                </div>
-                <div
-                  class="appointment-list-field appointment-list-field--time"
-                >
-                  <span>Horário</span
-                  ><strong>{{ formatTime(appointment.start_time) }}</strong>
-                </div>
                 <span
-                  class="appointment-status"
-                  :class="`appointment-status--${appointment.status.toLowerCase()}`"
-                  ><i aria-hidden="true" />{{
-                    statusLabel(appointment.status)
+                  v-if="swipeDirection(appointment)"
+                  class="swipe-label"
+                  aria-hidden="true"
+                  ><v-icon
+                    :icon="
+                      swipeDirection(appointment) === 'cancel'
+                        ? 'mdi-close-circle-outline'
+                        : 'mdi-check-circle-outline'
+                    "
+                    size="20"
+                  />{{
+                    {
+                      cancel: "Cancelar",
+                      complete: "Concluir",
+                      blocked: "Só no dia",
+                    }[
+                      swipeDirection(appointment) as
+                        "cancel" | "complete" | "blocked"
+                    ]
                   }}</span
                 >
-                <div class="appointment-list-actions">
-                  <button
-                    v-if="['PENDING', 'CONFIRMED'].includes(appointment.status)"
-                    type="button"
-                    aria-label="Editar agendamento"
-                    @click.stop="openAppointmentDetails(appointment)"
+                <div
+                  class="appointment-list-card"
+                  :class="{
+                    'appointment-list-card--swiping':
+                      swipeAppointmentId === appointment.id,
+                    'appointment-list-card--completed':
+                      appointment.status === 'COMPLETED',
+                  }"
+                  :style="
+                    swipeAppointmentId === appointment.id
+                      ? { transform: `translateX(${swipeOffset}px)` }
+                      : undefined
+                  "
+                  @pointerdown="beginAppointmentSwipe($event, appointment)"
+                  @pointermove="moveAppointmentSwipe($event, appointment)"
+                  @pointerup="finishAppointmentSwipe(appointment)"
+                  @pointercancel="
+                    swipeStartX = null;
+                    swipeAppointmentId = null;
+                    swipeOffset = 0;
+                  "
+                >
+                  <div class="appointment-list-avatar">
+                    <span>{{
+                      appointment.customer_name.trim().charAt(0).toUpperCase()
+                    }}</span>
+                  </div>
+                  <div class="appointment-list-person">
+                    <strong>{{ appointment.customer_name }}</strong><small>{{
+                      formatMoney(appointment.total_price_cents)
+                    }}</small>
+                  </div>
+                  <div
+                    class="appointment-list-field appointment-list-field--service"
                   >
-                    <v-icon icon="mdi-pencil-outline" size="18" />
-                  </button>
-                  <v-menu
-                    v-if="['PENDING', 'CONFIRMED'].includes(appointment.status)"
-                    location="bottom end"
-                    ><template #activator="{ props }"
-                      ><v-btn
-                        v-bind="props"
-                        icon="mdi-dots-vertical"
-                        variant="text"
-                        size="small"
-                        aria-label="Mais ações" /></template
-                    ><v-list
-                      ><v-list-item
-                        v-if="canComplete(appointment)"
-                        prepend-icon="mdi-check-circle-outline"
-                        title="Concluir atendimento"
-                        @click="completeAppointment(appointment)" /><v-list-item
-                        v-if="appointment.possible_no_show"
-                        prepend-icon="mdi-account-off-outline"
-                        title="Não compareceu"
-                        @click="markNoShow(appointment)" /><v-list-item
-                        prepend-icon="mdi-close-circle-outline"
-                        title="Cancelar agendamento"
-                        @click="cancelAdminAppointment(appointment)" /></v-list
-                  ></v-menu>
-                  <v-menu
-                    v-if="appointment.status === 'CANCELLED'"
-                    location="bottom end"
+                    <span>Serviço</span
+                    ><strong>{{ appointment.service_names.join(" · ") }}</strong
+                    ><small>{{ appointment.total_duration_minutes }} min</small>
+                  </div>
+                  <div
+                    class="appointment-list-field appointment-list-field--date"
                   >
-                    <template #activator="{ props }">
-                      <v-btn
-                        v-bind="props"
-                        icon="mdi-dots-vertical"
-                        variant="text"
-                        size="small"
-                        aria-label="Ações do agendamento cancelado"
-                      />
-                    </template>
-                    <v-list density="compact">
-                      <v-list-item
-                        prepend-icon="mdi-delete-outline"
-                        title="Excluir da lista"
-                        @click="deleteCancelledAppointment(appointment)"
-                      />
-                    </v-list>
-                  </v-menu>
+                    <span>Data</span
+                    ><strong>{{ formatDateLabel(appointment.date) }}</strong>
+                  </div>
+                  <div
+                    class="appointment-list-field appointment-list-field--time"
+                  >
+                    <span>Horário</span
+                    ><strong>{{ formatTime(appointment.start_time) }}</strong>
+                  </div>
+                  <span
+                    class="appointment-status"
+                    :class="`appointment-status--${appointment.status.toLowerCase()}`"
+                    ><i aria-hidden="true" />{{
+                      statusLabel(appointment.status)
+                    }}</span
+                  >
+                  <div class="appointment-list-actions">
+                    <button
+                      v-if="
+                        ['PENDING', 'CONFIRMED'].includes(appointment.status)
+                      "
+                      type="button"
+                      aria-label="Editar agendamento"
+                      @click.stop="openAppointmentDetails(appointment)"
+                    >
+                      <v-icon icon="mdi-pencil-outline" size="18" />
+                    </button>
+                    <v-menu
+                      v-if="
+                        ['PENDING', 'CONFIRMED'].includes(appointment.status)
+                      "
+                      location="bottom end"
+                      ><template #activator="{ props }"
+                        ><v-btn
+                          v-bind="props"
+                          icon="mdi-dots-vertical"
+                          variant="text"
+                          size="small"
+                          aria-label="Mais ações" /></template
+                      ><v-list
+                        ><v-list-item
+                          v-if="isActive(appointment)"
+                          :disabled="!canComplete(appointment)"
+                          :subtitle="
+                            canComplete(appointment)
+                              ? undefined
+                              : 'Disponível no dia'
+                          "
+                          prepend-icon="mdi-check-circle-outline"
+                          title="Serviço concluído"
+                          @click="
+                            completeAppointment(appointment)
+                          " /><v-list-item
+                          v-if="appointment.possible_no_show"
+                          prepend-icon="mdi-account-off-outline"
+                          title="Não compareceu"
+                          @click="markNoShow(appointment)" /><v-list-item
+                          prepend-icon="mdi-close-circle-outline"
+                          title="Cancelar agendamento"
+                          @click="
+                            cancelAdminAppointment(appointment)
+                          " /></v-list
+                    ></v-menu>
+                    <v-menu
+                      v-if="appointment.status === 'CANCELLED'"
+                      location="bottom end"
+                    >
+                      <template #activator="{ props }">
+                        <v-btn
+                          v-bind="props"
+                          icon="mdi-dots-vertical"
+                          variant="text"
+                          size="small"
+                          aria-label="Ações do agendamento cancelado"
+                        />
+                      </template>
+                      <v-list density="compact">
+                        <v-list-item
+                          prepend-icon="mdi-delete-outline"
+                          title="Excluir da lista"
+                          @click="deleteCancelledAppointment(appointment)"
+                        />
+                      </v-list>
+                    </v-menu>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3074,13 +3136,19 @@ onMounted(async () => {
           </v-card-text>
           <v-card-actions>
             <v-btn
-              variant="text"
+              class="secondary-button"
               :disabled="processingAction"
               @click="pendingAction = null"
               >Não, voltar</v-btn
             >
             <v-btn
-              class="save-button"
+              :class="
+                pendingAction?.type === 'cancel'
+                  ? 'danger-button'
+                  : pendingAction?.type === 'complete'
+                    ? 'modal-confirm-button success-button'
+                    : 'modal-confirm-button'
+              "
               :loading="processingAction"
               @click="confirmPendingAction"
               >Sim, confirmar</v-btn
@@ -3114,15 +3182,11 @@ onMounted(async () => {
             </ul>
           </v-card-text>
           <v-card-actions>
-            <v-btn
-              class="modal-cancel-button"
-              variant="text"
-              @click="cancelReplacement"
-              >NÃO</v-btn
+            <v-btn class="secondary-button" @click="cancelReplacement"
+              >Não, voltar</v-btn
             >
-            <v-spacer />
             <v-btn class="modal-confirm-button" @click="confirmReplacement"
-              >SIM</v-btn
+              >Sim, substituir</v-btn
             >
           </v-card-actions>
         </v-card>
@@ -3172,7 +3236,7 @@ onMounted(async () => {
           </v-card-text>
           <v-card-actions
             ><v-btn
-              variant="text"
+              class="secondary-button"
               :disabled="savingReorder"
               @click="reorderPreview = null"
               >Cancelar</v-btn
@@ -3214,14 +3278,12 @@ onMounted(async () => {
                 appointmentDialogEditMode = false;
               "
           /></v-card-title>
-          <v-card-text
-            v-if="appointmentDialogEditMode"
-            class="appointment-edit-form"
-            ><p class="dialog-helper">
-              Altere os dados e salve a edição neste mesmo modal.
-            </p>
+          <v-card-text v-if="appointmentDialogEditMode" class="dialog-fields"
+            ><p class="dialog-helper">Altere o que precisar e salve.</p>
             <CustomerSelect
               v-model="dialogCustomerId"
+              variant="filled"
+              hide-details
               :selected="{
                 id: appointmentDialog.customer_id,
                 full_name: appointmentDialog.customer_name,
@@ -3235,7 +3297,8 @@ onMounted(async () => {
               item-value="id"
               multiple
               chips
-              variant="outlined"
+              variant="filled"
+              hide-details
               @update:model-value="changeDialogServices" />
             <v-text-field
               v-model="dialogDuration"
@@ -3245,7 +3308,7 @@ onMounted(async () => {
               min="1"
               max="1440"
               prepend-inner-icon="mdi-timer-outline"
-              variant="outlined"
+              variant="filled"
               :disabled="!dialogServiceIds.length"
               hide-details
               :aria-describedby="'dialogDuration-hint'"
@@ -3258,21 +3321,24 @@ onMounted(async () => {
                 v-model="dialogDate"
                 label="Data"
                 type="date"
-                variant="outlined"
+                variant="filled"
+                hide-details
                 @update:model-value="loadDialogSlots"
               /><v-select
                 v-model="dialogSlot"
                 label="Horário"
                 :items="dialogSlots"
                 no-data-text="Nenhum horário livre nesta data."
-                variant="outlined"
+                variant="filled"
+                hide-details
               />
             </div>
             <v-textarea
               v-model="dialogNotes"
               label="Observações"
               rows="3"
-              variant="outlined"
+              variant="filled"
+              hide-details
           /></v-card-text>
           <v-card-text v-else>
             <div class="appointment-detail-person">
@@ -3320,11 +3386,10 @@ onMounted(async () => {
             v-if="appointmentDialogEditMode"
             class="detail-actions appointment-edit-actions"
             ><v-btn
-              variant="outlined"
-              prepend-icon="mdi-close"
+              class="secondary-button"
               @click="cancelAppointmentDialogEdit"
-              >Cancelar</v-btn
-            ><v-spacer /><v-btn
+              >Voltar</v-btn
+            ><v-btn
               class="save-button"
               prepend-icon="mdi-content-save-outline"
               :loading="creatingAppointment"
@@ -3342,31 +3407,32 @@ onMounted(async () => {
             v-else-if="isActive(appointmentDialog)"
             class="detail-actions"
             ><v-btn
-              variant="outlined"
-              color="primary"
-              prepend-icon="mdi-pencil-outline"
-              @click="editAppointmentFromDialog"
-              >Editar</v-btn
-            ><v-spacer /><v-btn
-              v-if="isActive(appointmentDialog)"
-              variant="outlined"
-              color="error"
-              prepend-icon="mdi-calendar-remove-outline"
-              @click="
-                cancelAdminAppointment(appointmentDialog);
-                appointmentDialogOpen = false;
-              "
-              >Cancelar</v-btn
-            ><v-btn
-              v-if="canComplete(appointmentDialog)"
               class="complete-button"
               prepend-icon="mdi-check-circle-outline"
+              :disabled="!canComplete(appointmentDialog)"
               :loading="processingAction"
               @click="
                 completeAppointment(appointmentDialog);
                 appointmentDialogOpen = false;
               "
-              >Concluir atendimento</v-btn
+              >Serviço concluído</v-btn
+            >
+            <p v-if="!canComplete(appointmentDialog)" class="action-note">
+              {{ completeBlockedText(appointmentDialog) }}
+            </p>
+            <v-btn
+              class="secondary-button"
+              prepend-icon="mdi-pencil-outline"
+              @click="editAppointmentFromDialog"
+              >Editar</v-btn
+            ><v-btn
+              class="danger-outline-button"
+              prepend-icon="mdi-calendar-remove-outline"
+              @click="
+                cancelAdminAppointment(appointmentDialog);
+                appointmentDialogOpen = false;
+              "
+              >Cancelar horário</v-btn
             ></v-card-actions
           >
         </v-card>
@@ -3382,11 +3448,14 @@ onMounted(async () => {
               aria-label="Fechar"
               @click="appointmentDialogOpen = false"
           /></v-card-title>
-          <v-card-text
+          <v-card-text class="dialog-fields"
             ><p class="dialog-helper">
               Selecione o cliente e os serviços para o horário escolhido.
             </p>
-            <CustomerSelect v-model="dialogCustomerId" /><v-select
+            <CustomerSelect
+              v-model="dialogCustomerId"
+              variant="filled"
+              hide-details /><v-select
               v-model="dialogServiceIds"
               label="Serviços"
               :items="activeServices()"
@@ -3394,7 +3463,8 @@ onMounted(async () => {
               item-value="id"
               multiple
               chips
-              variant="outlined"
+              variant="filled"
+              hide-details
               @update:model-value="changeDialogServices" />
             <v-text-field
               v-model="dialogDuration"
@@ -3404,7 +3474,7 @@ onMounted(async () => {
               min="1"
               max="1440"
               prepend-inner-icon="mdi-timer-outline"
-              variant="outlined"
+              variant="filled"
               :disabled="!dialogServiceIds.length"
               hide-details
               :aria-describedby="'dialogDuration-hint'"
@@ -3418,7 +3488,7 @@ onMounted(async () => {
               :items="dialogSlots"
               prepend-inner-icon="mdi-clock-outline"
               no-data-text="Nenhum horário livre"
-              variant="outlined"
+              variant="filled"
               hide-details
               @update:model-value="dialogSlotNotice = ''" />
             <p v-if="dialogSlotNotice" class="dialog-notice" role="alert">
@@ -3428,11 +3498,11 @@ onMounted(async () => {
               v-model="dialogNotes"
               label="Observações"
               rows="3"
-              variant="outlined" /></v-card-text
+              variant="filled"
+              hide-details /></v-card-text
           ><v-card-actions
             ><v-btn
-              class="modal-cancel-button"
-              variant="text"
+              class="secondary-button"
               @click="appointmentDialogOpen = false"
               >Cancelar</v-btn
             ><v-btn
@@ -3477,7 +3547,7 @@ onMounted(async () => {
           >
           <v-card-actions
             ><v-btn
-              variant="text"
+              class="secondary-button"
               :disabled="savingReorder"
               @click="reschedulePreview = null"
               >Cancelar</v-btn
@@ -3524,8 +3594,7 @@ onMounted(async () => {
                 }}</small>
               </div>
               <v-btn
-                size="small"
-                variant="outlined"
+                class="secondary-button"
                 @click="openCustomerBooking(customer)"
                 >Agendar</v-btn
               >
@@ -3550,7 +3619,7 @@ onMounted(async () => {
       <v-bottom-sheet v-model="moreMenuOpen">
         <v-card class="more-sheet">
           <v-card-title>Mais opções</v-card-title>
-          <v-list bg-color="transparent" density="comfortable">
+          <v-list>
             <v-list-item
               v-for="item in moreNavItems"
               :key="item.key"
@@ -3560,6 +3629,7 @@ onMounted(async () => {
               @click="selectAdminSection(item.key)"
             />
             <v-list-item
+              class="more-sheet-logout"
               prepend-icon="mdi-logout-variant"
               title="Sair"
               @click="logout"
@@ -3708,37 +3778,11 @@ onMounted(async () => {
   background: rgba(var(--color-steel-blue-rgb), 0.12);
   color: #fff;
 }
-.more-sheet {
-  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
-  background: var(--color-navy-deep) !important;
-  color: var(--color-paper);
-}
-.more-sheet .v-card-title {
-  padding: 16px 16px 8px;
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 400;
-}
-.more-sheet :deep(.v-list-item) {
-  min-height: 52px;
-  border-radius: var(--radius-btn);
-  color: var(--color-paper);
-}
-.more-sheet :deep(.v-list-item--active) {
-  background: rgba(var(--color-steel-blue-rgb), 0.18);
-  color: var(--color-paper);
-}
 .swipe-hint {
   margin-top: 8px;
   color: var(--slate);
   font-size: 0.72rem;
   font-weight: 400;
-}
-.complete-button {
-  border-color: var(--surface-navy-strong-border) !important;
-  border-radius: 4px !important;
-  color: var(--navy) !important;
-  text-transform: none;
 }
 .manual-panel {
   height: 100%;
@@ -3758,7 +3802,7 @@ onMounted(async () => {
 }
 .manual-slot {
   border-color: var(--surface-paper-outline) !important;
-  border-radius: 4px !important;
+  border-radius: var(--radius-control) !important;
   color: var(--paper) !important;
 }
 .manual-slot--selected {
@@ -3785,43 +3829,49 @@ onMounted(async () => {
 .day-label {
   padding-top: 12px;
 }
-.save-button {
-  min-height: 46px;
-  margin-top: 20px;
-  border-radius: var(--radius-sm) !important;
-  background: var(--color-action) !important;
-  color: var(--paper) !important;
-  text-transform: none;
-  transition:
-    transform var(--motion-fast),
-    background-color var(--motion-fast);
-}
-.save-button:hover {
-  background: var(--color-action-hover) !important;
-}
-.save-button:active {
-  transform: scale(0.98);
-}
 .logout-button {
   color: var(--steel-blue);
   text-transform: none;
 }
+.save-button {
+  margin-top: 20px;
+}
+.swipe-row {
+  position: relative;
+  border-radius: 9px;
+}
+.swipe-row--complete {
+  background: var(--color-success-action);
+}
+.swipe-row--cancel {
+  background: var(--color-danger-action);
+}
+.swipe-row--blocked {
+  background: #26364d;
+}
+.swipe-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.swipe-row--complete .swipe-label,
+.swipe-row--blocked .swipe-label {
+  justify-content: flex-end;
+}
+.appointment-list-card--swiping,
+.appointment-list-card--swiping:hover {
+  position: relative;
+  background: #182235;
+  transition: none;
+}
 .empty-state {
   padding: 32px 0;
-  color: var(--slate);
-}
-.confirmation-dialog {
-  border: 1px solid var(--hairline) !important;
-  border-radius: 8px !important;
-  background: var(--paper) !important;
-}
-.confirmation-dialog .v-card-title {
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: 1.7rem;
-  font-weight: 700;
-}
-.confirmation-dialog .v-card-text {
   color: var(--slate);
 }
 
@@ -3903,35 +3953,6 @@ onMounted(async () => {
   }
 }
 
-:global(.appointment-booking-dialog--standard) {
-  border: 1px solid rgba(100, 145, 205, 0.7) !important;
-  border-radius: 18px !important;
-  background: #0f1b2e !important;
-  color: #f8fafc !important;
-}
-
-:global(.appointment-booking-dialog--standard .v-card-title),
-:global(.appointment-booking-dialog--standard .v-card-text) {
-  color: #f8fafc !important;
-}
-
-:global(.appointment-booking-dialog--standard .v-select .v-field),
-:global(.appointment-booking-dialog--standard .v-textarea .v-field) {
-  border-radius: 10px !important;
-  background: #0b1424 !important;
-}
-
-:global(.appointment-booking-dialog--standard .v-text-field .v-field) {
-  border-radius: 10px !important;
-  background: #1b385d !important;
-}
-
-:global(.appointment-booking-dialog--standard .v-field__input),
-:global(.appointment-booking-dialog--standard .v-label),
-:global(.appointment-booking-dialog--standard input),
-:global(.appointment-booking-dialog--standard textarea) {
-  color: #f8fafc !important;
-}
 @media (max-width: 600px) {
   .admin-intro {
     margin-bottom: 24px;
@@ -4040,7 +4061,7 @@ onMounted(async () => {
 .appointment-list-actions > button {
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.42);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: rgba(var(--color-steel-blue-rgb), 0.22);
   color: #cfe0f7;
   cursor: pointer;
@@ -4076,21 +4097,15 @@ onMounted(async () => {
   text-transform: none;
   border-radius: 8px;
 }
-.new-appointment-button {
-  background: var(--color-action) !important;
-  color: white !important;
-}
-.clients-toggle-button {
-  border-color: var(--color-steel-blue) !important;
-  color: #dce8f8 !important;
-  box-shadow: 0 0 0 2px rgba(var(--color-steel-blue-rgb), 0.16);
-}
 .calendar-legend {
   display: flex;
   gap: 20px;
   margin: 10px 0 16px 84px;
   color: var(--color-slate);
   font-size: 0.76rem;
+}
+.calendar-tip {
+  margin-left: auto;
 }
 .calendar-legend span {
   display: inline-flex;
@@ -4174,19 +4189,11 @@ onMounted(async () => {
 .calendar-cell--past:not(.calendar-cell--occupied) {
   background: rgba(5, 9, 18, 0.72);
 }
-.appointment-booking-dialog--standard .dialog-helper {
-  margin-bottom: 18px;
-}
 .duration-hint {
   margin: 6px 2px 22px;
   color: var(--color-slate);
   font-size: 0.8rem;
   line-height: 1.35;
-}
-.dialog-notice {
-  margin: 8px 0 0;
-  color: #ffcf8a;
-  font-size: 0.85rem;
 }
 .calendar-add {
   width: 100%;
@@ -4313,101 +4320,11 @@ onMounted(async () => {
 .calendar-appointment[draggable="true"]:active {
   cursor: grabbing;
 }
-.reorder-dialog p {
-  margin: 0 0 12px;
-  color: var(--color-slate);
-}
-.reorder-dialog p strong,
-.reorder-dialog li strong {
-  color: var(--color-paper);
-}
-.reorder-affected-list {
-  margin: 0 0 14px;
-  padding-left: 20px;
-  color: var(--color-slate);
-  font-size: 0.86rem;
-}
-.reorder-affected-list li {
-  margin: 5px 0;
-}
 .dialog-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.dialog-title-row .v-btn {
-  color: var(--color-slate);
-}
-.appointment-details-dialog,
-.appointment-booking-dialog {
-  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.7) !important;
-  border-radius: 12px !important;
-  background: #111d39 !important;
-  color: var(--color-paper);
-}
-.appointment-detail-person {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
-}
-.detail-avatar {
-  display: grid;
-  width: 52px;
-  height: 52px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--color-action);
-  color: #fff;
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-.appointment-detail-person h3 {
-  margin: 0;
-  color: var(--color-paper);
-}
-.appointment-detail-person span,
-.dialog-helper {
-  color: var(--color-slate);
-  font-size: 0.8rem;
-}
-.appointment-detail-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.appointment-detail-grid div {
-  padding: 12px;
-  border: 1px solid rgba(139, 150, 168, 0.2);
-  border-radius: 8px;
-  background: rgba(5, 12, 29, 0.35);
-}
-.appointment-detail-grid small,
-.detail-notes small {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--color-slate);
-  font-size: 0.7rem;
-}
-.appointment-detail-grid strong {
-  color: var(--color-paper);
-  font-size: 0.84rem;
-}
-.detail-notes {
-  margin: 16px 0 0;
-  color: var(--color-paper);
-}
-.detail-actions {
-  padding-top: 4px;
-}
-.appointment-booking-dialog :deep(.v-field) {
-  background: rgba(5, 12, 29, 0.35);
-}
-.appointment-booking-dialog :deep(.v-label),
-.appointment-booking-dialog :deep(input),
-.appointment-booking-dialog :deep(textarea) {
-  color: var(--color-paper);
 }
 @media (min-width: 961px) {
   .admin-content {
@@ -4454,10 +4371,6 @@ onMounted(async () => {
   }
   .calendar-board {
     min-width: 760px;
-  }
-  .manual-panel .save-button {
-    background: var(--color-action) !important;
-    border-radius: 10px !important;
   }
 }
 @media (min-width: 961px) {
@@ -4514,49 +4427,10 @@ onMounted(async () => {
   touch-action: pan-y;
   user-select: none;
 }
-.appointment-edit-form {
-  display: grid;
-  gap: 14px;
-}
 .appointment-edit-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-.appointment-edit-actions {
-  border-top: 1px solid rgba(139, 150, 168, 0.18);
-}
-.appointment-details-dialog {
-  overflow: hidden;
-}
-.appointment-details-dialog .v-card-title {
-  padding: 22px 24px 14px;
-  font-size: 1.2rem;
-  font-weight: 700;
-}
-.appointment-details-dialog .v-card-text {
-  padding: 14px 24px 20px;
-}
-.detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 14px 24px 22px;
-}
-.detail-actions .v-spacer {
-  display: none;
-}
-.detail-actions .v-btn {
-  min-height: 42px;
-  flex: 1 1 auto;
-  white-space: nowrap;
-}
-.appointment-edit-actions .v-btn {
-  min-width: 170px;
-}
-.complete-button {
-  background: linear-gradient(135deg, #159a68, #087f58) !important;
-  color: #fff !important;
 }
 .appointment-list-card--completed {
   border-color: rgba(34, 197, 94, 0.68);
@@ -4927,21 +4801,6 @@ onMounted(async () => {
   padding-inline: 10px 6px;
 }
 
-/* Lista de clientes (modal claro) */
-.clients-dialog .client-list-row strong {
-  color: #172033;
-}
-
-.clients-dialog .client-list-row small {
-  color: #526078;
-}
-
-.clients-dialog .client-list-row .v-btn {
-  min-height: 44px;
-  border-color: #9fb0c9;
-  color: #2f568c;
-}
-
 /* O menu lateral ocupa a altura toda, à frente do cabeçalho. */
 @media (min-width: 961px) {
   .admin-navigation {
@@ -5036,11 +4895,20 @@ onMounted(async () => {
 
   .calendar-actions > .v-btn {
     min-width: 0;
+    padding-inline: 10px;
+  }
+
+  .list-toolbar .calendar-actions {
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  }
+
+  .calendar-tip {
+    width: 100%;
+    margin-left: 0;
   }
 
   .calendar-actions > .view-toggle,
-  .calendar-actions > .clients-toggle-button,
-  .calendar-actions > .new-appointment-button {
+  .calendar-shell .clients-toggle-button {
     width: 100%;
     grid-column: 1 / -1;
   }

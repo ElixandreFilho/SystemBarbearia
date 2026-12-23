@@ -1,0 +1,268 @@
+/* Janelas do sistema: uma superfície escura para todas, inclusive o menu "Mais".
+   Ficam fora do componente (teleporte do Vuetify), por isso o prefixo global. */
+.v-overlay-container .v-dialog .v-card {
+  overflow: hidden;
+  border: 1px solid #34517c;
+  border-radius: 16px !important;
+  background: #0f1b2e;
+  color: var(--color-paper);
+  box-shadow: 0 24px 70px rgba(var(--color-ink-rgb), 0.6);
+}
+
+.v-overlay-container .v-dialog .v-card-title {
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(var(--color-slate-rgb), 0.2);
+  color: var(--color-paper);
+  font-family: var(--font-ui);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: normal;
+}
+
+.v-overlay-container .v-dialog .dialog-title-row .v-btn {
+  flex: none;
+  color: #b4becd;
+}
+
+.v-overlay-container .v-dialog .v-card-text {
+  padding: 20px;
+  color: #b4becd;
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.v-overlay-container .v-dialog .v-card-text strong {
+  color: var(--color-paper);
+}
+
+.v-overlay-container .v-dialog .v-card-text p {
+  margin: 0 0 12px;
+}
+
+.v-overlay-container .v-dialog .v-card-text ul {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.v-overlay-container .v-dialog .v-card-text li {
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.35);
+  border-radius: 10px;
+  background: rgba(var(--color-steel-blue-rgb), 0.1);
+}
+
+/* Ações: colunas iguais, sempre com área de toque confortável. */
+.v-overlay-container .v-dialog .v-card-actions {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 20px 20px;
+  border-top: 1px solid rgba(var(--color-slate-rgb), 0.2);
+}
+
+.v-overlay-container .v-dialog .v-card-actions .v-btn {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 48px;
+  margin: 0 !important;
+  padding: 6px 12px;
+}
+
+.v-overlay-container .v-dialog .v-card-actions .v-btn__content {
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.v-overlay-container .v-dialog .v-card-actions .complete-button {
+  grid-column: 1 / -1;
+}
+
+.v-overlay-container .v-dialog .action-note {
+  margin: -4px 0 0;
+  grid-column: 1 / -1;
+  color: #b4becd;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* Campos: o rótulo fica dentro da caixa, sem cruzar a borda. */
+.v-overlay-container .v-dialog .v-field {
+  border-radius: 10px;
+  background: #182b48;
+  color: var(--color-paper);
+}
+
+.v-overlay-container .v-dialog .v-field--variant-filled {
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.45);
+}
+
+.v-overlay-container .v-dialog .v-field--variant-filled .v-field__outline,
+.v-overlay-container .v-dialog .v-field--variant-filled .v-field__overlay {
+  display: none;
+}
+
+.v-overlay-container .v-dialog .v-field--focused {
+  border-color: #8fb4e6;
+  box-shadow: var(--focus-ring);
+}
+
+.v-overlay-container .v-dialog .v-field__outline {
+  color: rgba(var(--color-slate-rgb), 0.7);
+}
+
+.v-overlay-container .v-dialog .v-label,
+.v-overlay-container .v-dialog .v-field .v-icon {
+  color: #b4becd;
+  opacity: 1;
+}
+
+.v-overlay-container .v-dialog .v-field--disabled {
+  opacity: 0.6;
+}
+
+.v-overlay-container .v-dialog input,
+.v-overlay-container .v-dialog textarea {
+  color: var(--color-paper);
+  color-scheme: dark;
+}
+
+.v-overlay-container .v-dialog .v-chip {
+  background: rgba(var(--color-steel-blue-rgb), 0.3);
+  color: var(--color-paper);
+}
+
+.v-overlay-container .v-dialog .dialog-fields {
+  display: grid;
+  gap: 14px;
+}
+
+.v-overlay-container .v-dialog .dialog-fields > p {
+  margin: 0;
+}
+
+.v-overlay-container .v-dialog .duration-hint {
+  margin: -8px 2px 0;
+  font-size: 0.8rem;
+}
+
+.v-overlay-container .v-dialog .dialog-notice {
+  margin: 0;
+  color: #ffcf8a;
+  font-size: 0.85rem;
+}
+
+/* Detalhes do agendamento */
+.appointment-detail-person {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.appointment-detail-person h3 {
+  margin: 0;
+  color: var(--color-paper);
+  font-size: 1.12rem;
+  overflow-wrap: anywhere;
+}
+
+.detail-avatar {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-action);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.appointment-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.appointment-detail-grid > div {
+  padding: 12px;
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.28);
+  border-radius: 10px;
+  background: #182b48;
+}
+
+.appointment-detail-grid small,
+.detail-notes small {
+  display: block;
+  margin-bottom: 6px;
+  color: #b4becd;
+  font-size: 0.74rem;
+}
+
+.appointment-detail-grid strong {
+  display: block;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.v-overlay-container .v-dialog .detail-notes {
+  margin: 16px 0 0;
+  color: var(--color-paper);
+  white-space: pre-line;
+}
+
+/* Menu "Mais" do celular */
+.v-overlay-container .v-dialog .more-sheet {
+  padding-bottom: env(safe-area-inset-bottom);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0 !important;
+}
+
+.v-overlay-container .more-sheet .v-list {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.v-overlay-container .more-sheet .v-list-item {
+  min-height: 54px;
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.35);
+  border-radius: var(--radius-control);
+  background: #182b48;
+}
+
+.v-overlay-container .more-sheet .v-list-item--active {
+  border-color: var(--color-steel-blue);
+  background: var(--color-action);
+}
+
+.v-overlay-container .more-sheet .more-sheet-logout {
+  border-color: rgba(236, 93, 114, 0.5);
+  background: rgba(178, 58, 77, 0.16);
+  color: #ffb3bd;
+}
+
+@media (max-width: 600px) {
+  .v-overlay-container .v-dialog:not(.v-bottom-sheet) > .v-overlay__content {
+    width: calc(100% - 24px) !important;
+    max-width: calc(100% - 24px) !important;
+    margin: 12px;
+  }
+
+  .v-overlay-container .v-dialog .v-card-title,
+  .v-overlay-container .v-dialog .v-card-text,
+  .v-overlay-container .v-dialog .v-card-actions {
+    padding-inline: 16px;
+  }
+}

@@ -1,0 +1,104 @@
+/* Botões do sistema. Quatro papéis, sempre com a mesma aparência:
+   principal (salvar/agendar), secundário, sucesso (concluir) e perigo (cancelar). */
+:root {
+  --radius-control: 10px;
+  --color-success-action: #127a53;
+  --color-danger-action: #b23a4d;
+}
+
+:where(.v-application, .v-overlay-container) .v-btn {
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  transition:
+    background-color var(--motion-fast),
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    transform var(--motion-fast);
+}
+
+.v-overlay-container .v-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.v-btn.save-button,
+.v-btn.new-appointment-button,
+.v-btn.modal-confirm-button,
+.v-btn.complete-button,
+.v-btn.danger-button {
+  min-height: 48px;
+  background: var(--color-action);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(var(--color-ink-rgb), 0.28);
+}
+
+.v-btn.save-button:hover,
+.v-btn.new-appointment-button:hover,
+.v-btn.modal-confirm-button:hover {
+  background: var(--color-action-hover);
+}
+
+.v-btn.complete-button,
+.v-btn.success-button {
+  background: var(--color-success-action);
+}
+
+.v-btn.complete-button:hover,
+.v-btn.success-button:hover {
+  background: #0f6b48;
+}
+
+.v-btn.danger-button {
+  background: var(--color-danger-action);
+}
+
+.v-btn.danger-button:hover {
+  background: #9c3143;
+}
+
+.v-btn.panel-action,
+.v-btn.secondary-button,
+.v-btn.danger-outline-button {
+  min-height: 48px;
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.6);
+  background: rgba(var(--color-steel-blue-rgb), 0.14);
+  color: #dce8f8;
+}
+
+.v-btn.panel-action:hover,
+.v-btn.secondary-button:hover {
+  border-color: var(--color-steel-blue);
+  background: rgba(var(--color-steel-blue-rgb), 0.28);
+}
+
+.v-btn.danger-outline-button {
+  border-color: rgba(236, 93, 114, 0.6);
+  background: rgba(178, 58, 77, 0.16);
+  color: #ffb3bd;
+}
+
+.v-btn.danger-outline-button:hover {
+  background: rgba(178, 58, 77, 0.32);
+}
+
+.v-btn:not(.v-btn--disabled):active {
+  transform: scale(0.98);
+}
+
+/* Desativado continua legível: some a cor de ação, não o texto. */
+.v-btn.v-btn--disabled.save-button,
+.v-btn.v-btn--disabled.book-button,
+.v-btn.v-btn--disabled.complete-button {
+  border: 1px solid rgba(var(--color-slate-rgb), 0.3);
+  background: #26364d !important;
+  color: #a7b1c2 !important;
+  opacity: 1;
+  box-shadow: none;
+}
+
+.v-btn.v-btn--disabled.save-button > .v-btn__overlay,
+.v-btn.v-btn--disabled.book-button > .v-btn__overlay,
+.v-btn.v-btn--disabled.complete-button > .v-btn__overlay {
+  opacity: 0;
+}

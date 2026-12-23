@@ -15,6 +15,8 @@ import './styles/tokens.css'
 import './styles/design-tokens.css'
 import './styles/main.css'
 import './styles/panel.css'
+import './styles/buttons.css'
+import './styles/dialogs.css'
 
 const vuetify = createVuetify({
   components,
@@ -50,7 +52,6 @@ const vuetify = createVuetify({
       elevation: 0,
     },
     VBtn: {
-      rounded: 'sm',
       elevation: 0,
       minHeight: 44,
     },

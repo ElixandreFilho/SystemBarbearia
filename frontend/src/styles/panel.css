@@ -1,5 +1,5 @@
 /* Base visual do painel administrativo, compartilhada por todas as telas.
-   Vale só dentro de .admin-content; os modais têm regras próprias em main.css. */
+   Vale só dentro de .admin-content; os modais têm regras próprias em dialogs.css. */
 .admin-content {
   --panel-border: #203867;
   --panel-muted: #aab4c4;
@@ -67,15 +67,6 @@
   border-radius: 10px;
   background: var(--color-action);
   color: #fff;
-}
-
-.admin-content .panel-action {
-  min-height: 44px;
-  border-color: var(--color-steel-blue);
-  border-radius: 8px !important;
-  color: #dce8f8;
-  letter-spacing: 0.01em;
-  text-transform: none;
 }
 
 .admin-content .panel-empty {
@@ -248,7 +239,7 @@
   height: 44px;
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.42);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: rgba(var(--color-steel-blue-rgb), 0.22);
   color: #cfe0f7;
   cursor: pointer;
@@ -288,16 +279,6 @@
 /* Rótulos longos precisam de mais largura para não serem cortados. */
 .admin-content .panel-fields-row--wide {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-}
-
-.admin-content .panel .save-button {
-  min-height: 46px;
-  border-radius: 10px !important;
-  background: var(--color-action) !important;
-}
-
-.admin-content .panel .save-button:hover {
-  background: var(--color-action-hover) !important;
 }
 
 .admin-content .panel-fields .save-button {
