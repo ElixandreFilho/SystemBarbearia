@@ -49,6 +49,7 @@ interface AvailabilityResponse {
   date: string;
   duration_minutes: number;
   slots: string[];
+  partial_slots: { start_time: string; available_minutes: number }[];
 }
 
 const router = useRouter();
@@ -60,6 +61,8 @@ const bookingDate = ref(formatDate(new Date()));
 const selectedSlot = ref("");
 const notes = ref("");
 const availableSlots = ref<string[]>([]);
+const partialSlots = ref<AvailabilityResponse["partial_slots"]>([]);
+const keptServiceIds = ref<string[]>([]);
 const loading = ref(true);
 const loadingSlots = ref(false);
 const submitting = ref(false);
@@ -115,18 +118,91 @@ const totalDuration = computed(() =>
     0,
   ),
 );
+/** Horários em que cabe tudo e horários em que só cabe parte dos serviços. */
+const slotOptions = computed(() =>
+  [
+    ...availableSlots.value.map((time) => ({ time, minutes: 0 })),
+    ...partialSlots.value.map((slot) => ({
+      time: slot.start_time,
+      minutes: slot.available_minutes,
+    })),
+  ].sort((a, b) => a.time.localeCompare(b.time)),
+);
+const partialMinutes = computed(
+  () =>
+    partialSlots.value.find((slot) => slot.start_time === selectedSlot.value)
+      ?.available_minutes ?? 0,
+);
+const bookedServices = computed(() =>
+  partialMinutes.value
+    ? selectedServices.value.filter((item) =>
+        keptServiceIds.value.includes(item.id),
+      )
+    : selectedServices.value,
+);
+const leftOutServices = computed(() =>
+  selectedServices.value.filter((item) => !bookedServices.value.includes(item)),
+);
+const minutesOf = (items: Service[]) =>
+  items.reduce((total, item) => total + item.duration_minutes, 0);
+
+function selectSlot(time: string) {
+  selectedSlot.value = time;
+  keptServiceIds.value = [];
+  if (!partialMinutes.value) return;
+  let left = partialMinutes.value;
+  for (const service of selectedServices.value)
+    if (service.duration_minutes <= left) {
+      keptServiceIds.value.push(service.id);
+      left -= service.duration_minutes;
+    }
+}
+
+/** Escolher um serviço que não cabe junto com os outros tira os que sobram. */
+function toggleKept(service: Service) {
+  if (keptServiceIds.value.includes(service.id)) {
+    if (keptServiceIds.value.length > 1)
+      keptServiceIds.value = keptServiceIds.value.filter(
+        (id) => id !== service.id,
+      );
+    return;
+  }
+  let left = partialMinutes.value - service.duration_minutes;
+  const kept = [service.id];
+  for (const item of bookedServices.value)
+    if (item.duration_minutes <= left) {
+      kept.push(item.id);
+      left -= item.duration_minutes;
+    }
+  keptServiceIds.value = kept;
+}
+
+/** O barbeiro vê nas observações o que ficou para combinar. */
+function bookingNotes() {
+  const written = notes.value.trim();
+  if (!leftOutServices.value.length) return written || undefined;
+  const pending = `Também queria: ${leftOutServices.value.map((item) => item.name).join(", ")} (não coube no horário, combinar com o cliente).`;
+  return [written.slice(0, 1999 - pending.length), pending]
+    .filter(Boolean)
+    .join("\n");
+}
+
 const editServices = computed(() =>
   services.value.filter((service) => editServiceIds.value.includes(service.id)),
 );
 const editTotalPrice = computed(() =>
   editServices.value.reduce((total, service) => total + service.price_cents, 0),
 );
-const editTotalDuration = computed(() =>
-  editServices.value.reduce(
-    (total, service) => total + service.duration_minutes,
-    0,
-  ),
-);
+const editTotalDuration = computed(() => {
+  // Sem trocar os serviços, vale o tempo já combinado para este atendimento.
+  const current = editingAppointment.value;
+  const unchanged =
+    current?.service_ids.length === editServiceIds.value.length &&
+    current.service_ids.every((id) => editServiceIds.value.includes(id));
+  return current && unchanged
+    ? current.total_duration_minutes
+    : minutesOf(editServices.value);
+});
 
 function serviceNames(appointment: Appointment) {
   return appointment.service_ids
@@ -169,6 +245,8 @@ async function loadAvailability() {
   const requestId = ++slotsRequestId;
   selectedSlot.value = "";
   availableSlots.value = [];
+  partialSlots.value = [];
+  keptServiceIds.value = [];
   if (!selectedServiceIds.value.length || !bookingDate.value) return;
 
   loadingSlots.value = true;
@@ -180,7 +258,10 @@ async function loadAvailability() {
       {},
       token(),
     );
-    if (requestId === slotsRequestId) availableSlots.value = data.slots;
+    if (requestId === slotsRequestId) {
+      availableSlots.value = data.slots;
+      partialSlots.value = data.partial_slots;
+    }
   } catch (error) {
     errorMessage.value =
       errorText(error, "Não foi possível consultar os horários.");
@@ -191,13 +272,16 @@ async function loadAvailability() {
 
 // A mesma escolha reenviada (toque duplo, rede instável) usa a mesma chave e não duplica a reserva.
 let bookingKey = randomId();
-watch([selectedServiceIds, bookingDate, selectedSlot, notes], () => {
-  bookingKey = randomId();
-});
+watch(
+  [selectedServiceIds, bookingDate, selectedSlot, keptServiceIds, notes],
+  () => {
+    bookingKey = randomId();
+  },
+);
 
 async function createAppointment() {
   if (submitting.value) return;
-  if (!selectedSlot.value || !selectedServiceIds.value.length) return;
+  if (!selectedSlot.value || !bookedServices.value.length) return;
   submitting.value = true;
   errorMessage.value = "";
   successMessage.value = "";
@@ -210,8 +294,8 @@ async function createAppointment() {
         body: JSON.stringify({
           date: bookingDate.value,
           start_time: selectedSlot.value,
-          service_ids: selectedServiceIds.value,
-          notes: notes.value.trim() || undefined,
+          service_ids: bookedServices.value.map((item) => item.id),
+          notes: bookingNotes(),
         }),
       },
       token(),
@@ -442,23 +526,88 @@ onBeforeUnmount(() => panelObserver?.disconnect());
               />
             </div>
             <div
-              v-if="!loadingSlots && !availableSlots.length"
+              v-if="!loadingSlots && !slotOptions.length"
               class="empty-slots"
             >
               Nenhum horário disponível neste dia. Tente outro.
             </div>
             <div v-else class="slot-grid">
               <v-btn
-                v-for="slot in availableSlots"
-                :key="slot"
+                v-for="slot in slotOptions"
+                :key="slot.time"
                 class="slot-button"
-                :class="{ 'slot-button--selected': selectedSlot === slot }"
-                :aria-pressed="selectedSlot === slot"
+                :class="{
+                  'slot-button--selected': selectedSlot === slot.time,
+                  'slot-button--partial': slot.minutes,
+                }"
+                :aria-pressed="selectedSlot === slot.time"
+                :aria-label="
+                  slot.minutes
+                    ? `${formatTime(slot.time)}, só ${slot.minutes} minutos livres`
+                    : formatTime(slot.time)
+                "
                 variant="outlined"
-                @click="selectedSlot = slot"
+                @click="selectSlot(slot.time)"
               >
-                {{ formatTime(slot) }}
+                {{ formatTime(slot.time)
+                }}<small v-if="slot.minutes">só {{ slot.minutes }} min</small>
               </v-btn>
+            </div>
+            <p
+              v-if="!loadingSlots && partialSlots.length && !partialMinutes"
+              class="partial-legend"
+            >
+              Nos horários tracejados não cabem todos os serviços: dá para
+              marcar só uma parte.
+            </p>
+            <div v-if="partialMinutes" class="partial-box" role="status">
+              <strong
+                >Às {{ formatTime(selectedSlot) }} há só
+                {{ partialMinutes }} min livres</strong
+              >
+              <p>
+                Seus serviços somam {{ totalDuration }} min. Escolha o que marcar
+                agora e combine o restante com o barbeiro, ou escolha um horário
+                sem tracejado.
+              </p>
+              <div class="partial-services" role="group" aria-label="Serviços a marcar">
+                <button
+                  v-for="service in selectedServices"
+                  :key="service.id"
+                  type="button"
+                  class="partial-service"
+                  :class="{
+                    'partial-service--selected': keptServiceIds.includes(
+                      service.id,
+                    ),
+                  }"
+                  :aria-pressed="keptServiceIds.includes(service.id)"
+                  :disabled="service.duration_minutes > partialMinutes"
+                  @click="toggleKept(service)"
+                >
+                  <v-icon
+                    :icon="
+                      keptServiceIds.includes(service.id)
+                        ? 'mdi-check-circle'
+                        : 'mdi-circle-outline'
+                    "
+                    size="20"
+                  />
+                  <span>{{ service.name }}</span>
+                  <small>{{ service.duration_minutes }} min</small>
+                </button>
+              </div>
+              <p class="partial-total">
+                Será marcado: {{ minutesOf(bookedServices) }} min ·
+                {{
+                  formatMoney(
+                    bookedServices.reduce(
+                      (total, item) => total + item.price_cents,
+                      0,
+                    ),
+                  )
+                }}
+              </p>
             </div>
             <v-textarea
               v-model="notes"
@@ -478,7 +627,9 @@ onBeforeUnmount(() => panelObserver?.disconnect());
             >
               {{
                 selectedSlot
-                  ? `Confirmar às ${formatTime(selectedSlot)}`
+                  ? partialMinutes
+                    ? `Confirmar ${minutesOf(bookedServices)} min às ${formatTime(selectedSlot)}`
+                    : `Confirmar às ${formatTime(selectedSlot)}`
                   : "Escolha um horário"
               }}
             </v-btn>
@@ -1182,6 +1333,73 @@ onBeforeUnmount(() => panelObserver?.disconnect());
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 8px;
   margin-bottom: 20px;
+}
+
+.slot-button--partial {
+  border-style: dashed !important;
+}
+.slot-button--partial :deep(.v-btn__content) {
+  flex-direction: column;
+  line-height: 1.2;
+}
+.slot-button--partial small {
+  font-size: 0.7rem;
+  letter-spacing: 0;
+}
+.slot-grid .slot-button {
+  height: auto;
+  min-height: 48px;
+}
+.partial-legend {
+  margin: -8px 0 20px;
+  color: var(--color-slate);
+  font-size: 0.82rem;
+}
+.partial-box {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px dashed var(--color-steel-blue);
+  border-radius: var(--radius-sm);
+  color: var(--paper);
+}
+.partial-box p {
+  margin: 6px 0 12px;
+  color: var(--color-slate);
+  font-size: 0.86rem;
+}
+.partial-box .partial-total {
+  margin: 12px 0 0;
+  color: var(--paper);
+  font-weight: 600;
+}
+.partial-services {
+  display: grid;
+  gap: 8px;
+}
+.partial-service {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--surface-paper-outline);
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+.partial-service span {
+  flex: 1;
+  min-width: 0;
+}
+.partial-service--selected {
+  border-color: var(--color-steel-blue);
+  background: rgba(93, 138, 196, 0.16);
+}
+.partial-service:disabled {
+  opacity: 0.55;
+}
+.partial-service:focus-visible {
+  outline: 2px solid var(--color-steel-blue);
+  outline-offset: 2px;
 }
 
 .booking-shortcut {

@@ -218,6 +218,7 @@ const manualDate = ref(formatDate(new Date()));
 const manualCustomerId = ref("");
 const manualCustomer = ref<Customer | null>(null);
 const manualServiceIds = ref<string[]>([]);
+const manualDuration = ref("");
 const manualSlot = ref("");
 const manualSlots = ref<string[]>([]);
 const manualOccupiedSlots = ref<string[]>([]);
@@ -228,6 +229,7 @@ const manualNotes = ref("");
 const dialogDate = ref(formatDate(new Date()));
 const dialogCustomerId = ref("");
 const dialogServiceIds = ref<string[]>([]);
+const dialogDuration = ref("");
 const dialogSlot = ref("");
 const dialogSlots = ref<string[]>([]);
 const dialogSlotNotice = ref("");
@@ -379,6 +381,7 @@ async function startNewAppointment() {
   manualCustomerId.value = "";
   manualCustomer.value = null;
   manualServiceIds.value = [];
+  manualDuration.value = "";
   manualDate.value = appointmentsListView.value
     ? filterDate.value || formatDate(new Date())
     : calendarDate.value;
@@ -400,6 +403,7 @@ function openNewAppointment(date: string, slot: string) {
   dialogDate.value = date;
   dialogCustomerId.value = "";
   dialogServiceIds.value = [];
+  dialogDuration.value = "";
   dialogSlot.value = slot;
   dialogSlots.value = [slot];
   dialogSlotNotice.value = "";
@@ -421,6 +425,7 @@ function editAppointmentFromDialog() {
   dialogServiceIds.value = (appointment.service_ids ?? []).filter((id) =>
     activeServices().some((service) => service.id === id),
   );
+  dialogDuration.value = String(appointment.total_duration_minutes);
   dialogDate.value = appointment.date;
   dialogSlot.value = formatTime(appointment.start_time);
   dialogSlots.value = [dialogSlot.value];
@@ -494,9 +499,7 @@ async function selectManualSlot(slot: string) {
     return;
   }
   // A lista na tela pode ser de outro dia: consulta a data escolhida no formulário.
-  const minutes = services.value
-    .filter((service) => manualServiceIds.value.includes(service.id))
-    .reduce((total, service) => total + service.duration_minutes, 0);
+  const minutes = Number(manualDuration.value);
   try {
     const sameDay = await apiRequest<AdminAppointment[]>(
       `/admin/appointments?date=${manualDate.value}`,
@@ -962,6 +965,56 @@ async function loadAppointments(append = false) {
   }
 }
 
+function servicesDuration(ids: string[]) {
+  return services.value
+    .filter((service) => ids.includes(service.id))
+    .reduce((total, service) => total + service.duration_minutes, 0);
+}
+
+function validDuration(value: string) {
+  const minutes = Number(value);
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
+}
+
+function durationHint(ids: string[], value: string) {
+  if (!ids.length) return "Escolha os serviços para preencher.";
+  if (!validDuration(value)) return "Informe de 1 a 1440 minutos.";
+  const standard = servicesDuration(ids);
+  return Number(value) === standard
+    ? "Tempo dos serviços. Mude se este cliente precisar de mais ou menos."
+    : `Só para este atendimento. O tempo normal é ${standard} min.`;
+}
+
+// Trocar os serviços volta ao tempo padrão; digitar a duração consulta a agenda após uma pausa.
+function changeManualServices() {
+  const total = servicesDuration(manualServiceIds.value);
+  manualDuration.value = total ? String(total) : "";
+  void loadManualSlots();
+}
+
+function changeDialogServices() {
+  const total = servicesDuration(dialogServiceIds.value);
+  dialogDuration.value = total ? String(total) : "";
+  void loadDialogSlots();
+}
+
+let manualDurationTimer = 0;
+let dialogDurationTimer = 0;
+function scheduleManualSlots() {
+  window.clearTimeout(manualDurationTimer);
+  manualDurationTimer = window.setTimeout(loadManualSlots, 400);
+}
+function scheduleDialogSlots() {
+  window.clearTimeout(dialogDurationTimer);
+  dialogDurationTimer = window.setTimeout(() => {
+    if (validDuration(dialogDuration.value)) void loadDialogSlots();
+  }, 400);
+}
+onBeforeUnmount(() => {
+  window.clearTimeout(manualDurationTimer);
+  window.clearTimeout(dialogDurationTimer);
+});
+
 async function loadManualSlots() {
   const requestId = ++manualSlotsRequestId;
   manualSlot.value = "";
@@ -969,10 +1022,16 @@ async function loadManualSlots() {
   manualOccupiedSlots.value = [];
   replacementSlot.value = "";
   replacementAppointments.value = [];
-  if (!manualDate.value || !manualServiceIds.value.length) return;
+  if (
+    !manualDate.value ||
+    !manualServiceIds.value.length ||
+    !validDuration(manualDuration.value)
+  )
+    return;
   try {
     const query = new URLSearchParams({ date: manualDate.value });
     manualServiceIds.value.forEach((id) => query.append("service_ids", id));
+    query.set("duration_minutes", manualDuration.value);
     const availability = await apiRequest<{
       slots: string[];
       occupied_slots: string[];
@@ -1005,6 +1064,8 @@ async function loadDialogSlots() {
   try {
     const query = new URLSearchParams({ date: dialogDate.value });
     dialogServiceIds.value.forEach((id) => query.append("service_ids", id));
+    if (validDuration(dialogDuration.value))
+      query.set("duration_minutes", dialogDuration.value);
     if (appointmentDialog.value?.id) {
       query.set("exclude_appointment_id", appointmentDialog.value.id);
     }
@@ -1025,9 +1086,9 @@ async function loadDialogSlots() {
       errorMessage.value =
         "O horário anterior não está livre com essa escolha. Selecione outro.";
     else if (!original && !dialogSlots.value.length)
-      dialogSlotNotice.value = `Não há horários livres em ${formatDateLabel(dialogDate.value)} para esses serviços. Feche e escolha outro dia no calendário.`;
+      dialogSlotNotice.value = `Não há horários livres em ${formatDateLabel(dialogDate.value)} com essa duração. Feche e escolha outro dia no calendário.`;
     else if (!original && requestedSlot)
-      dialogSlotNotice.value = `Os serviços escolhidos não cabem às ${requestedSlot}. Escolha outro horário acima.`;
+      dialogSlotNotice.value = `O atendimento não cabe às ${requestedSlot}. Escolha outro horário acima.`;
   } catch (error) {
     if (requestId !== dialogSlotsRequestId) return;
     errorMessage.value = errorText(
@@ -1045,6 +1106,7 @@ function resetManualAppointmentForm() {
   manualCustomerId.value = "";
   manualCustomer.value = null;
   manualServiceIds.value = [];
+  manualDuration.value = "";
   manualDate.value = formatDate(new Date());
   manualSlot.value = "";
   manualSlots.value = [];
@@ -1058,6 +1120,7 @@ function resetManualAppointmentForm() {
 function resetDialogAppointmentForm() {
   dialogCustomerId.value = "";
   dialogServiceIds.value = [];
+  dialogDuration.value = "";
   dialogDate.value = formatDate(new Date());
   dialogSlot.value = "";
   dialogSlots.value = [];
@@ -1069,9 +1132,11 @@ async function createManualAppointment() {
   if (
     !manualCustomerId.value ||
     !manualServiceIds.value.length ||
+    !validDuration(manualDuration.value) ||
     !manualSlot.value
   ) {
-    errorMessage.value = "Selecione cliente, serviço e horário para continuar.";
+    errorMessage.value =
+      "Preencha cliente, serviço, duração e horário para continuar.";
     return false;
   }
   creatingAppointment.value = true;
@@ -1085,6 +1150,7 @@ async function createManualAppointment() {
           date: manualDate.value,
           start_time: manualSlot.value,
           service_ids: manualServiceIds.value,
+          duration_minutes: Number(manualDuration.value),
           notes: manualNotes.value.trim() || undefined,
           replace_appointment_ids: replacementAppointments.value.length
             ? replacementAppointments.value.map((appointment) => appointment.id)
@@ -1112,9 +1178,11 @@ async function submitAppointmentDialog() {
   if (
     !dialogCustomerId.value ||
     !dialogServiceIds.value.length ||
+    !validDuration(dialogDuration.value) ||
     !dialogSlot.value
   ) {
-    errorMessage.value = "Selecione cliente, serviço e horário para continuar.";
+    errorMessage.value =
+      "Preencha cliente, serviço, duração e horário para continuar.";
     return;
   }
   creatingAppointment.value = true;
@@ -1132,6 +1200,7 @@ async function submitAppointmentDialog() {
           date: dialogDate.value,
           start_time: dialogSlot.value,
           service_ids: dialogServiceIds.value,
+          duration_minutes: Number(dialogDuration.value),
           notes: dialogNotes.value.trim() || null,
         }),
       },
@@ -2165,8 +2234,25 @@ onMounted(async () => {
               chips
               variant="outlined"
               :rules="[requiredRule]"
-              @update:model-value="loadManualSlots"
+              @update:model-value="changeManualServices"
             />
+            <v-text-field
+              v-model="manualDuration"
+              label="Duração (min)"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="1440"
+              prepend-inner-icon="mdi-timer-outline"
+              variant="outlined"
+              :disabled="!manualServiceIds.length"
+              hide-details
+              :aria-describedby="'manualDuration-hint'"
+              @update:model-value="scheduleManualSlots"
+            />
+            <p :id="'manualDuration-hint'" class="duration-hint">
+              {{ durationHint(manualServiceIds, manualDuration) }}
+            </p>
             <v-text-field
               v-model="manualDate"
               label="Data"
@@ -2212,7 +2298,10 @@ onMounted(async () => {
               block
               :loading="creatingAppointment"
               :disabled="
-                !manualCustomerId || !manualServiceIds.length || !manualSlot
+                !manualCustomerId ||
+                !manualServiceIds.length ||
+                !validDuration(manualDuration) ||
+                !manualSlot
               "
               @click="createManualAppointment"
               >Confirmar agendamento</v-btn
@@ -3098,6 +3187,7 @@ onMounted(async () => {
       </v-dialog>
       <v-dialog
         v-model="appointmentDialogOpen"
+        scrollable
         max-width="680"
         width="calc(100% - 32px)"
         @click:outside="
@@ -3146,7 +3236,23 @@ onMounted(async () => {
               multiple
               chips
               variant="outlined"
-              @update:model-value="loadDialogSlots" />
+              @update:model-value="changeDialogServices" />
+            <v-text-field
+              v-model="dialogDuration"
+              label="Duração (min)"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="1440"
+              prepend-inner-icon="mdi-timer-outline"
+              variant="outlined"
+              :disabled="!dialogServiceIds.length"
+              hide-details
+              :aria-describedby="'dialogDuration-hint'"
+              @update:model-value="scheduleDialogSlots" />
+            <p :id="'dialogDuration-hint'" class="duration-hint">
+              {{ durationHint(dialogServiceIds, dialogDuration) }}
+            </p>
             <div class="appointment-edit-grid">
               <v-text-field
                 v-model="dialogDate"
@@ -3197,7 +3303,8 @@ onMounted(async () => {
                   >{{ formatDateLabel(appointmentDialog.date) }} ·
                   {{ formatTime(appointmentDialog.start_time) }}–{{
                     formatTime(appointmentDialog.end_time)
-                  }}</strong
+                  }}
+                  ({{ appointmentDialog.total_duration_minutes }} min)</strong
                 >
               </div>
               <div>
@@ -3216,13 +3323,16 @@ onMounted(async () => {
               variant="outlined"
               prepend-icon="mdi-close"
               @click="cancelAppointmentDialogEdit"
-              >Cancelar edição</v-btn
+              >Cancelar</v-btn
             ><v-spacer /><v-btn
               class="save-button"
               prepend-icon="mdi-content-save-outline"
               :loading="creatingAppointment"
               :disabled="
-                !dialogCustomerId || !dialogServiceIds.length || !dialogSlot
+                !dialogCustomerId ||
+                !dialogServiceIds.length ||
+                !validDuration(dialogDuration) ||
+                !dialogSlot
               "
               @click="submitAppointmentDialog"
               >Salvar edição</v-btn
@@ -3285,7 +3395,24 @@ onMounted(async () => {
               multiple
               chips
               variant="outlined"
-              @update:model-value="loadDialogSlots" /><v-select
+              @update:model-value="changeDialogServices" />
+            <v-text-field
+              v-model="dialogDuration"
+              label="Duração (min)"
+              type="number"
+              inputmode="numeric"
+              min="1"
+              max="1440"
+              prepend-inner-icon="mdi-timer-outline"
+              variant="outlined"
+              :disabled="!dialogServiceIds.length"
+              hide-details
+              :aria-describedby="'dialogDuration-hint'"
+              @update:model-value="scheduleDialogSlots" />
+            <p :id="'dialogDuration-hint'" class="duration-hint">
+              {{ durationHint(dialogServiceIds, dialogDuration) }}
+            </p>
+            <v-select
               v-model="dialogSlot"
               :label="`Horário em ${formatDateLabel(dialogDate)}`"
               :items="dialogSlots"
@@ -3312,7 +3439,10 @@ onMounted(async () => {
               class="save-button"
               :loading="creatingAppointment"
               :disabled="
-                !dialogCustomerId || !dialogServiceIds.length || !dialogSlot
+                !dialogCustomerId ||
+                !dialogServiceIds.length ||
+                !validDuration(dialogDuration) ||
+                !dialogSlot
               "
               @click="submitAppointmentDialog"
               >Confirmar agendamento</v-btn
@@ -4046,6 +4176,12 @@ onMounted(async () => {
 }
 .appointment-booking-dialog--standard .dialog-helper {
   margin-bottom: 18px;
+}
+.duration-hint {
+  margin: 6px 2px 22px;
+  color: var(--color-slate);
+  font-size: 0.8rem;
+  line-height: 1.35;
 }
 .dialog-notice {
   margin: 8px 0 0;
