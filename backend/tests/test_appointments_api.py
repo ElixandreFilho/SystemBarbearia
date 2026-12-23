@@ -179,8 +179,9 @@ def test_list_filters_and_dashboard_period(api, admin, today, tomorrow):
     assert [item["customer_name"] for item in newest] == ["Bruno"]
     dashboard = api.client.get(f"{ADMIN}/dashboard", params=params, headers=admin).json()
     assert dashboard["total_revenue_cents"] == 4000
-    assert dashboard["popular_services"] == [{"name": "Corte", "bookings": 1}]
-    assert dashboard["daily_bookings"] == [{"date": str(tomorrow), "bookings": 1}]
+    assert dashboard["popular_services"] == [{"name": "Corte", "bookings": 1, "revenue_cents": 4000}]
+    assert dashboard["daily_bookings"] == [{"date": str(tomorrow), "bookings": 1, "revenue_cents": 4000}]
+    assert dashboard["hourly_bookings"] == [{"hour": 9, "bookings": 1}]
 
 
 def test_booking_rules_follow_the_shop_settings(api, ana, admin, today):

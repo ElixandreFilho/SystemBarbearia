@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import Integer, case, cast, delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.audit import record_audit
@@ -45,7 +45,6 @@ from app.schemas import (
     AppointmentResponse,
     AppointmentUpdate,
     CancelAppointmentRequest,
-    PopularServiceResponse,
 )
 
 router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"])
@@ -604,6 +603,10 @@ async def admin_dashboard(
         return func.count(case((Appointment.status == value, 1)))
 
     earns = Appointment.status.not_in((AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW))
+
+    def revenue_of(column):
+        return func.coalesce(func.sum(case((earns, column), else_=0)), 0)
+
     total, confirmed, completed, cancelled, no_show, revenue = (
         await db.execute(
             select(
@@ -612,13 +615,13 @@ async def admin_dashboard(
                 count_status(AppointmentStatus.COMPLETED),
                 count_status(AppointmentStatus.CANCELLED),
                 count_status(AppointmentStatus.NO_SHOW),
-                func.coalesce(func.sum(case((earns, Appointment.total_price_cents), else_=0)), 0),
+                revenue_of(Appointment.total_price_cents),
             ).where(*period)
         )
     ).one()
     bookings = func.count(AppointmentService.id)
     popular = await db.execute(
-        select(Service.name, bookings)
+        select(Service.name, bookings, revenue_of(AppointmentService.price_cents_snapshot))
         .join(AppointmentService, AppointmentService.service_id == Service.id)
         .join(Appointment, Appointment.id == AppointmentService.appointment_id)
         .where(not_cancelled, *period)
@@ -627,10 +630,14 @@ async def admin_dashboard(
         .limit(5)
     )
     daily = await db.execute(
-        select(Appointment.date, func.count(Appointment.id))
+        select(Appointment.date, func.count(Appointment.id), revenue_of(Appointment.total_price_cents))
         .where(not_cancelled, *period)
         .group_by(Appointment.date)
         .order_by(Appointment.date)
+    )
+    hour = cast(func.extract("hour", Appointment.start_time), Integer)
+    hourly = await db.execute(
+        select(hour, func.count(Appointment.id)).where(not_cancelled, *period).group_by(hour).order_by(hour)
     )
     return {
         "total_appointments": total,
@@ -639,8 +646,13 @@ async def admin_dashboard(
         "cancelled_appointments": cancelled,
         "no_show_appointments": no_show,
         "total_revenue_cents": revenue,
-        "popular_services": [PopularServiceResponse(name=name, bookings=count) for name, count in popular],
-        "daily_bookings": [{"date": day, "bookings": count} for day, count in daily],
+        "popular_services": [
+            {"name": name, "bookings": count, "revenue_cents": cents} for name, count, cents in popular
+        ],
+        "daily_bookings": [
+            {"date": day, "bookings": count, "revenue_cents": cents} for day, count, cents in daily
+        ],
+        "hourly_bookings": [{"hour": start, "bookings": count} for start, count in hourly],
     }
 
 

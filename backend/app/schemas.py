@@ -313,10 +313,17 @@ class AdminAppointmentResponse(AppointmentResponse):
 class PopularServiceResponse(BaseModel):
     name: str
     bookings: int
+    revenue_cents: int
 
 
 class DailyBookingsResponse(BaseModel):
     date: date
+    bookings: int
+    revenue_cents: int
+
+
+class HourlyBookingsResponse(BaseModel):
+    hour: int
     bookings: int
 
 
@@ -329,6 +336,7 @@ class AdminDashboardResponse(BaseModel):
     no_show_appointments: int
     popular_services: list[PopularServiceResponse]
     daily_bookings: list[DailyBookingsResponse]
+    hourly_bookings: list[HourlyBookingsResponse]
 
 
 class CancelAppointmentRequest(BaseModel):
