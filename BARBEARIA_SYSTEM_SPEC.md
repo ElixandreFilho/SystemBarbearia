@@ -35,7 +35,7 @@
 23. Variáveis de ambiente
 24. Checklist de produção
 25. Roadmap de implementação por fases
-26. Plano executável para o Codex (tarefas verificáveis)
+26. Plano de implementação (tarefas verificáveis)
 
 ---
 
@@ -606,7 +606,7 @@ VITE_SENTRY_DSN=
 
 ---
 
-## 26. Plano executável para o Codex (tarefas verificáveis)
+## 26. Plano de implementação (tarefas verificáveis)
 
 Cada item abaixo é uma unidade de trabalho pequena, com critério de "pronto" objetivo. Seguir na ordem — cada fase depende da anterior.
 
