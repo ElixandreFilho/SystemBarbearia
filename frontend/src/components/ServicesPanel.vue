@@ -62,7 +62,7 @@ defineProps<{ booking: Booking }>();
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.35);
   border-radius: var(--radius-control);
   background: rgba(var(--color-steel-blue-rgb), 0.1);
-  color: #c9d3e2;
+  color: var(--text-note);
   font-size: 0.88rem;
   line-height: 1.5;
 }
@@ -70,9 +70,9 @@ defineProps<{ booking: Booking }>();
   color: var(--color-paper);
 }
 .services-choice--problem {
-  border-color: rgba(236, 93, 114, 0.6);
-  background: rgba(178, 58, 77, 0.16);
-  color: #ffb3bd;
+  border-color: rgba(var(--danger-line-rgb), 0.6);
+  background: rgba(var(--danger-fill-rgb), 0.16);
+  color: var(--text-danger);
 }
 .services-total {
   display: flex;

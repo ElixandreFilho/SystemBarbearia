@@ -29,7 +29,7 @@ const draft = readDraft();
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.45);
   border-radius: var(--radius-control);
   background: rgba(var(--color-steel-blue-rgb), 0.14);
-  color: #c9d3e2;
+  color: var(--text-note);
   font-size: 0.84rem;
   line-height: 1.45;
 }

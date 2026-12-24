@@ -234,7 +234,7 @@ async function removePhoto() {
   border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
   border-radius: 50%;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-size: 2rem;
   font-weight: 700;
 }
@@ -245,7 +245,7 @@ async function removePhoto() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  color: #b4becd;
+  color: var(--text-soft);
 }
 
 .profile-photo-input {

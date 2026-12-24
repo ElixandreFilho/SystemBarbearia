@@ -1746,11 +1746,9 @@ onMounted(async () => {
           <p class="section-kicker">Painel administrativo</p>
           <h1>
             {{
-              adminSection === "appointments"
-                ? "Agendamentos"
-                : ([...primaryNavItems, ...moreNavItems].find(
-                    (item) => item.key === adminSection,
-                  )?.label ?? "")
+              [...primaryNavItems, ...moreNavItems].find(
+                (item) => item.key === adminSection,
+              )?.label ?? ""
             }}
           </h1>
         </div>
@@ -1841,8 +1839,8 @@ onMounted(async () => {
             <div class="calendar-toolbar">
               <div>
                 <p class="section-kicker">Operação</p>
-                <h2>Agendamentos</h2>
-                <span>Gerencie os horários e atendimentos da barbearia</span>
+                <h2>Semana de atendimentos</h2>
+                <span>Gerencie os horários da barbearia</span>
               </div>
               <div class="calendar-actions">
                 <div class="view-toggle" role="group" aria-label="Visualização">
@@ -2005,8 +2003,8 @@ onMounted(async () => {
             <div class="calendar-toolbar list-toolbar">
               <div>
                 <p class="section-kicker">Operação</p>
-                <h2>Agendamentos</h2>
-                <span>Visualização em lista dos atendimentos</span>
+                <h2>Lista de atendimentos</h2>
+                <span>Busque por data, serviço ou status</span>
               </div>
               <div class="calendar-actions">
                 <div class="view-toggle" role="group" aria-label="Visualização">
@@ -3768,7 +3766,7 @@ onMounted(async () => {
 .admin-logout-nav:hover {
   border-color: rgba(var(--color-steel-blue-rgb), 0.35);
   background: rgba(var(--color-steel-blue-rgb), 0.12);
-  color: #fff;
+  color: var(--color-paper);
 }
 .swipe-hint {
   margin-top: 8px;
@@ -3800,11 +3798,12 @@ onMounted(async () => {
 .manual-slot--selected {
   border-color: var(--steel-blue) !important;
   background: var(--color-action) !important;
+  color: var(--on-action) !important;
 }
 .manual-slot--occupied {
-  border-color: #ec5d72 !important;
-  background: rgba(151, 44, 69, 0.32) !important;
-  color: #ff9eaa !important;
+  border-color: rgb(var(--danger-line-rgb)) !important;
+  background: rgba(var(--danger-fill-rgb), 0.32) !important;
+  color: var(--text-danger) !important;
   opacity: 1 !important;
 }
 .manual-slots .empty-slots {
@@ -3834,12 +3833,14 @@ onMounted(async () => {
 }
 .swipe-row--complete {
   background: var(--color-success-action);
+  color: var(--on-action);
 }
 .swipe-row--cancel {
   background: var(--color-danger-action);
+  color: var(--on-action);
 }
 .swipe-row--blocked {
-  background: #26364d;
+  background: var(--disabled-bg);
 }
 .swipe-label {
   position: absolute;
@@ -3848,7 +3849,7 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   padding: 0 16px;
-  color: #fff;
+  color: var(--on-action);
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -3859,7 +3860,7 @@ onMounted(async () => {
 .appointment-list-card--swiping,
 .appointment-list-card--swiping:hover {
   position: relative;
-  background: #182235;
+  background: var(--item-solid-hover);
   transition: none;
 }
 .empty-state {
@@ -3870,7 +3871,7 @@ onMounted(async () => {
 /* Painel premium: navegação lateral no desktop e superfície escura consistente. */
 .admin-content {
   min-height: calc(100dvh - 64px);
-  background: #060b1c;
+  background: var(--page-bg);
   color: var(--color-paper);
 }
 .admin-container {
@@ -3962,17 +3963,17 @@ onMounted(async () => {
   overflow: hidden;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.62);
   border-radius: 9px;
-  background: rgba(16, 25, 46, 0.9);
+  background: var(--control-bg);
 }
 .view-toggle .v-btn {
   min-height: 42px;
   border-radius: 0;
-  color: #aebbd0;
+  color: var(--text-soft);
   text-transform: none;
 }
 .view-toggle .view-toggle-active {
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 .list-toolbar {
   margin-bottom: 20px;
@@ -3991,7 +3992,7 @@ onMounted(async () => {
   padding: 12px 14px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
   transition:
     transform var(--motion-fast),
     border-color var(--motion-fast),
@@ -3999,7 +4000,7 @@ onMounted(async () => {
 }
 .appointment-list-card:hover {
   border-color: rgba(var(--color-steel-blue-rgb), 0.72);
-  background: rgba(31, 43, 68, 0.98);
+  background: var(--item-hover);
   transform: translateY(-1px);
 }
 .appointment-list-avatar {
@@ -4010,7 +4011,7 @@ onMounted(async () => {
   border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
   border-radius: 50%;
   background: var(--color-action);
-  color: white;
+  color: var(--on-action);
   font-weight: 700;
 }
 .appointment-list-person strong,
@@ -4041,12 +4042,13 @@ onMounted(async () => {
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.42);
   border-radius: var(--radius-control);
-  background: rgba(var(--color-steel-blue-rgb), 0.22);
-  color: #cfe0f7;
+  background: var(--icon-button-bg);
+  color: var(--text-accent-strong);
   cursor: pointer;
 }
 .appointment-list-actions > button:hover {
   background: var(--color-action);
+  color: var(--on-action);
 }
 .appointment-list-card .appointment-status {
   white-space: nowrap;
@@ -4098,13 +4100,13 @@ onMounted(async () => {
   display: inline-block;
 }
 .legend-dot--confirmed {
-  background: #ec5d72;
+  background: rgb(var(--danger-line-rgb));
 }
 .legend-dot--available {
-  background: #43bd94;
+  background: rgb(var(--ok-line-rgb));
 }
 .legend-dot--pending {
-  background: #e7a34f;
+  background: rgb(var(--warn-line-rgb));
 }
 .calendar-board {
   border: 1px solid rgba(var(--color-slate-rgb), 0.22);
@@ -4121,7 +4123,7 @@ onMounted(async () => {
 .calendar-day-header {
   min-height: 52px;
   padding: 10px;
-  background: rgba(25, 37, 59, 0.9);
+  background: var(--calendar-head);
   color: var(--color-slate);
   font-size: 0.72rem;
 }
@@ -4137,8 +4139,11 @@ onMounted(async () => {
   font-size: 1rem;
 }
 .calendar-day-header--today {
-  background: rgba(93, 138, 196, 0.2);
+  background: rgba(var(--color-steel-blue-rgb), 0.2);
   box-shadow: inset 0 -2px var(--color-steel-blue);
+}
+.calendar-day-header--today span {
+  color: var(--text-soft);
 }
 .calendar-time {
   display: flex;
@@ -4147,26 +4152,26 @@ onMounted(async () => {
   padding-top: 12px;
   color: var(--color-slate);
   font-size: 0.7rem;
-  background: rgba(12, 20, 34, 0.82);
+  background: var(--calendar-time);
 }
 .calendar-cell {
   position: relative;
   min-height: 74px;
   padding: 4px;
-  background: rgba(13, 21, 36, 0.78);
+  background: var(--calendar-cell);
 }
 .calendar-cell:hover {
-  background: rgba(93, 138, 196, 0.08);
+  background: rgba(var(--color-steel-blue-rgb), 0.08);
 }
 .calendar-cell--occupied {
-  background: rgba(151, 44, 69, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(236, 93, 114, 0.32);
+  background: rgba(var(--danger-fill-rgb), 0.2);
+  box-shadow: inset 0 0 0 1px rgba(var(--danger-line-rgb), 0.32);
 }
 .calendar-cell--occupied:hover {
-  background: rgba(151, 44, 69, 0.28);
+  background: rgba(var(--danger-fill-rgb), 0.28);
 }
 .calendar-cell--past:not(.calendar-cell--occupied) {
-  background: rgba(5, 9, 18, 0.72);
+  background: var(--calendar-past);
 }
 .duration-hint {
   margin: 6px 2px 22px;
@@ -4210,7 +4215,7 @@ onMounted(async () => {
 }
 .calendar-appointment span,
 .calendar-appointment small {
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(var(--color-paper-rgb), 0.72);
   font-size: 0.62rem;
 }
 .calendar-appointment small {
@@ -4220,21 +4225,21 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .calendar-appointment--confirmed {
-  border-color: rgba(236, 93, 114, 0.75);
-  background: rgba(151, 44, 69, 0.28);
+  border-color: rgba(var(--danger-line-rgb), 0.75);
+  background: rgba(var(--danger-fill-rgb), 0.28);
 }
 .calendar-appointment--pending {
-  border-color: rgba(231, 163, 79, 0.75);
-  background: rgba(130, 84, 28, 0.28);
+  border-color: rgba(var(--warn-line-rgb), 0.75);
+  background: rgba(var(--warn-fill-rgb), 0.28);
 }
 .calendar-appointment--completed {
-  border-color: rgba(67, 189, 148, 0.75);
-  background: rgba(25, 108, 82, 0.28);
+  border-color: rgba(var(--ok-line-rgb), 0.75);
+  background: rgba(var(--ok-fill-rgb), 0.28);
 }
 .calendar-appointment--cancelled {
   opacity: 0.55;
-  border-color: rgba(139, 150, 168, 0.55);
-  background: rgba(139, 150, 168, 0.12);
+  border-color: rgba(var(--color-slate-rgb), 0.55);
+  background: rgba(var(--color-slate-rgb), 0.12);
 }
 .client-list {
   margin-top: 12px;
@@ -4270,13 +4275,13 @@ onMounted(async () => {
   place-items: center;
   border-radius: 50%;
   background: var(--color-action);
-  color: white;
+  color: var(--on-action);
   font-weight: 700;
 }
 .client-list-row .v-btn {
   min-height: 32px;
   padding-inline: 10px;
-  color: #c9dcf5;
+  color: var(--text-accent-strong);
   border-color: rgba(var(--color-steel-blue-rgb), 0.65);
   font-size: 0.7rem;
   text-transform: none;
@@ -4302,7 +4307,7 @@ onMounted(async () => {
 @media (min-width: 961px) {
   .admin-content {
     padding: 36px 32px 72px 256px;
-    background: #060b1c;
+    background: var(--page-bg);
   }
   .admin-container {
     width: 100%;
@@ -4324,12 +4329,13 @@ onMounted(async () => {
   }
   .admin-navigation {
     width: 224px;
-    background: #0a1322;
+    background: var(--sidebar-bg);
     border-color: rgba(var(--color-steel-blue-rgb), 0.12);
   }
   .admin-nav-item--active,
   .admin-nav-item--active:hover {
     background: var(--color-action);
+    color: var(--on-action);
     border-color: rgba(var(--color-steel-blue-rgb), 0.45);
     box-shadow: 0 8px 20px rgba(var(--color-steel-blue-rgb), 0.24);
   }
@@ -4355,7 +4361,7 @@ onMounted(async () => {
     top: 0;
     width: 280px;
     padding: 24px 15px;
-    background: linear-gradient(180deg, #0b1424 0%, #0a101c 100%);
+    background: var(--sidebar-bg);
   }
   .admin-brand {
     display: block;
@@ -4365,12 +4371,12 @@ onMounted(async () => {
   }
   .admin-brand strong {
     display: block;
-    color: #f8fafc;
+    color: var(--color-paper);
     font-size: 1.18rem;
     line-height: 1.25;
   }
   .admin-brand span {
-    color: #8b9bb8;
+    color: var(--text-muted);
     font-size: 0.68rem;
   }
   .admin-nav-item {
@@ -4381,6 +4387,7 @@ onMounted(async () => {
   }
   .admin-nav-item--active {
     background: var(--color-action);
+    color: var(--on-action);
   }
   .admin-intro {
     margin-bottom: 28px;
@@ -4408,12 +4415,12 @@ onMounted(async () => {
   gap: 12px;
 }
 .appointment-list-card--completed {
-  border-color: rgba(34, 197, 94, 0.68);
-  background: rgba(20, 83, 45, 0.3);
+  border-color: rgba(var(--ok-line-rgb), 0.68);
+  background: rgba(var(--ok-fill-rgb), 0.3);
 }
 .appointment-list-card--completed:hover {
-  border-color: rgba(74, 222, 128, 0.85);
-  background: rgba(20, 98, 53, 0.38);
+  border-color: rgba(var(--ok-line-rgb), 0.85);
+  background: rgba(var(--ok-fill-rgb), 0.38);
 }
 
 /* Responsividade estrutural: os controles da agenda nunca devem depender da
@@ -4485,7 +4492,7 @@ onMounted(async () => {
   padding: 16px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
 }
 
 .lunch-card .section-note {
@@ -4701,7 +4708,7 @@ onMounted(async () => {
 }
 
 .day-strip-item span {
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.7rem;
   text-transform: capitalize;
 }
@@ -4712,10 +4719,11 @@ onMounted(async () => {
 
 .day-strip-item--selected {
   background: var(--color-action);
+  color: var(--on-action);
 }
 
 .day-strip-item--selected span {
-  color: var(--color-paper);
+  color: var(--on-action);
 }
 
 /* Horários de funcionamento */
@@ -4734,7 +4742,7 @@ onMounted(async () => {
   padding: 14px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
 }
 
 .day-heading {
@@ -4755,7 +4763,7 @@ onMounted(async () => {
 
 .day-add {
   align-self: flex-start;
-  color: #a9c4e8;
+  color: var(--text-accent);
   text-transform: none;
 }
 

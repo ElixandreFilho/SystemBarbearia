@@ -1,8 +1,8 @@
 /* Base visual compartilhada pelo painel administrativo e pelas telas do cliente.
    Vale só dentro de .admin-content e .client-content; os modais têm regras próprias em dialogs.css. */
 :is(.admin-content, .client-content) {
-  --panel-border: #203867;
-  --panel-muted: #aab4c4;
+  --panel-border: var(--panel-line);
+  --panel-muted: var(--text-muted);
 }
 
 :is(.admin-content, .client-content) .sr-only {
@@ -19,14 +19,14 @@
   padding: 20px;
   border: 1px solid var(--panel-border);
   border-radius: 12px;
-  background: linear-gradient(145deg, #0b1734, #071126);
+  background: var(--card-bg);
   color: var(--color-paper);
 }
 
 /* Formulários ganham o contorno azul do "Agendar cliente". */
 :is(.admin-content, .client-content) .panel--form {
-  border-color: var(--color-steel-blue);
-  background: linear-gradient(160deg, #101d3c, #0a142c);
+  border-color: var(--card-form-line);
+  background: var(--card-form-bg);
   scroll-margin-top: 84px;
 }
 
@@ -66,7 +66,7 @@
   place-items: center;
   border-radius: 10px;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 
 :is(.admin-content, .client-content) .panel-empty {
@@ -92,7 +92,7 @@
   overflow: hidden;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.62);
   border-radius: 9px;
-  background: rgba(16, 25, 46, 0.9);
+  background: var(--control-bg);
 }
 
 :is(.admin-content, .client-content) .segmented button {
@@ -102,7 +102,7 @@
   padding: 0 14px;
   border: 0;
   background: transparent;
-  color: #aebbd0;
+  color: var(--text-soft);
   cursor: pointer;
   font: 600 0.82rem var(--font-ui);
 }
@@ -113,7 +113,7 @@
 
 :is(.admin-content, .client-content) .segmented button[aria-pressed="true"] {
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 
 :is(.admin-content, .client-content) .segmented button:focus-visible {
@@ -136,7 +136,7 @@
   padding: 12px 14px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
   transition:
     border-color var(--motion-fast),
     background-color var(--motion-fast);
@@ -144,7 +144,7 @@
 
 :is(.admin-content, .client-content) .list-card:hover {
   border-color: rgba(var(--color-steel-blue-rgb), 0.72);
-  background: rgba(31, 43, 68, 0.98);
+  background: var(--item-hover);
 }
 
 :is(.admin-content, .client-content) .list-card--inactive .list-card-avatar {
@@ -160,7 +160,7 @@
   border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
   border-radius: 50%;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-weight: 700;
 }
 
@@ -195,7 +195,7 @@
 
 :is(.admin-content, .client-content) .list-card-time {
   min-width: 52px;
-  color: #8fb4e6;
+  color: var(--text-accent);
   font-size: 1.05rem;
   font-weight: 600;
 }
@@ -240,13 +240,14 @@
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.42);
   border-radius: var(--radius-control);
-  background: rgba(var(--color-steel-blue-rgb), 0.22);
-  color: #cfe0f7;
+  background: var(--icon-button-bg);
+  color: var(--text-accent-strong);
   cursor: pointer;
 }
 
 :is(.admin-content, .client-content) .icon-action:hover {
   background: var(--color-action);
+  color: var(--on-action);
 }
 
 /* Campos e botão principal */

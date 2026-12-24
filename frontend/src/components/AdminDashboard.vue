@@ -5,6 +5,7 @@ import { useDisplay } from "vuetify";
 
 import { apiRequest, downloadFile } from "../services/api";
 import { useAuthStore } from "../stores/auth";
+import { useThemeStore } from "../stores/theme";
 import {
   addDays,
   errorText,
@@ -366,9 +367,29 @@ const trendSeries = computed(() =>
   })),
 );
 // O ApexCharts não resolve variáveis CSS: aqui as cores precisam ser hexadecimais.
-// Verde e azul são os mesmos de "Concluídos" e "Confirmados" no painel Situação.
-const TREND_COLORS = ["#2f9e78", "#5b8fd9"];
-const CHART_TEXT = "#aab4c4";
+// "done" e "booked" valem para o gráfico e para o painel Situação.
+const DARK_CHART = {
+  done: "#2f9e78",
+  booked: "#5b8fd9",
+  missed: "#c98a2b",
+  cancelled: "#d8665b",
+  pending: "#8b96a8",
+  text: "#aab4c4",
+  surface: "#0b1734",
+  grid: "#1c2d4d",
+};
+const LIGHT_CHART = {
+  done: "#2f9e78",
+  booked: "#2b2e33",
+  missed: "#b5761a",
+  cancelled: "#cf4a3f",
+  pending: "#8d929b",
+  text: "#565c66",
+  surface: "#ffffff",
+  grid: "#e2e4e8",
+};
+const theme = useThemeStore();
+const chart = computed(() => (theme.isLight ? LIGHT_CHART : DARK_CHART));
 const compactMoney = new Intl.NumberFormat("pt-BR", {
   notation: "compact",
   maximumFractionDigits: 1,
@@ -386,7 +407,7 @@ const trendOptions = computed<ApexOptions>(() => {
         enabled: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       },
     },
-    colors: TREND_COLORS,
+    colors: [chart.value.done, chart.value.booked],
     plotOptions: {
       bar: {
         columnWidth: trend.value.points.length > 12 ? "72%" : "46%",
@@ -398,8 +419,8 @@ const trendOptions = computed<ApexOptions>(() => {
     legend: { show: false },
     dataLabels: { enabled: false },
     // Traço da cor do painel: separa as duas partes da coluna.
-    stroke: { width: 1, colors: ["#0b1734"] },
-    grid: { borderColor: "#1c2d4d", padding: { left: 8, right: 8 } },
+    stroke: { width: 1, colors: [chart.value.surface] },
+    grid: { borderColor: chart.value.grid, padding: { left: 8, right: 8 } },
     xaxis: {
       categories: trend.value.points.map((point) => point.label),
       labels: {
@@ -411,7 +432,7 @@ const trendOptions = computed<ApexOptions>(() => {
           const step = Math.ceil(labels.length / (narrow.value ? 6 : 12));
           return labels.indexOf(String(value)) % step ? "" : String(value);
         },
-        style: { colors: CHART_TEXT },
+        style: { colors: chart.value.text },
       },
       axisBorder: { show: false },
       axisTicks: { show: false },
@@ -420,7 +441,7 @@ const trendOptions = computed<ApexOptions>(() => {
       min: 0,
       forceNiceScale: true,
       labels: {
-        style: { colors: CHART_TEXT },
+        style: { colors: chart.value.text },
         formatter: (value) =>
           money
             ? `R$ ${compactMoney.format(value)}`
@@ -428,7 +449,7 @@ const trendOptions = computed<ApexOptions>(() => {
       },
     },
     tooltip: {
-      theme: "dark",
+      theme: theme.isLight ? "light" : "dark",
       shared: true,
       intersect: false,
       x: {
@@ -456,25 +477,25 @@ const statuses = computed(() => {
     {
       label: "Concluídos",
       value: data.completed_appointments,
-      color: "#2f9e78",
+      color: chart.value.done,
     },
     {
       label: "Não compareceram",
       value: data.no_show_appointments,
-      color: "#c98a2b",
+      color: chart.value.missed,
     },
     {
       label: "Confirmados",
       value: data.confirmed_appointments,
-      color: "#5b8fd9",
+      color: chart.value.booked,
     },
     {
       label: "Cancelados",
       value: data.cancelled_appointments,
-      color: "#d8665b",
+      color: chart.value.cancelled,
     },
     ...(pending > 0
-      ? [{ label: "Pendentes", value: pending, color: "#8b96a8" }]
+      ? [{ label: "Pendentes", value: pending, color: chart.value.pending }]
       : []),
   ];
   const total = items.reduce((sum, item) => sum + item.value, 0);
@@ -629,9 +650,9 @@ const dayLabel = (date: string) =>
             </div>
             <div v-for="(name, part) in trendNames" :key="name">
               <small
-                ><i :style="{ background: TREND_COLORS[part] }" />{{
-                  name
-                }}</small
+                ><i
+                  :style="{ background: [chart.done, chart.booked][part] }"
+                />{{ name }}</small
               >
               <strong>{{ showMetric(trendSummary.parts[part]) }}</strong>
             </div>
@@ -645,7 +666,7 @@ const dayLabel = (date: string) =>
           </p>
           <!-- Ao atualizar opções, o ApexCharts perde o formato do eixo; a key recria o gráfico. -->
           <ApexChart
-            :key="`${loads}-${metric}-${narrow}`"
+            :key="`${loads}-${metric}-${narrow}-${theme.isLight}`"
             v-if="trendSummary.total"
             type="bar"
             height="280"
@@ -841,14 +862,14 @@ const dayLabel = (date: string) =>
 }
 .dashboard-bar p {
   margin: 0;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.85rem;
 }
 .dashboard-bar .dashboard-period {
   width: 100%;
 }
 .dashboard-export .v-icon {
-  color: #6fcf9f;
+  color: var(--text-success);
 }
 .trend-summary {
   display: flex;
@@ -860,7 +881,7 @@ const dayLabel = (date: string) =>
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.76rem;
 }
 .trend-summary i {
@@ -902,7 +923,7 @@ const dayLabel = (date: string) =>
 }
 .history-shortcuts .v-icon {
   flex: none;
-  color: #8fb4e6;
+  color: var(--text-accent);
 }
 .history-shortcuts span {
   display: grid;
@@ -913,7 +934,7 @@ const dayLabel = (date: string) =>
   font-size: 0.9rem;
 }
 .history-shortcuts small {
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.76rem;
 }
 .history-shortcuts b {
@@ -944,11 +965,11 @@ const dayLabel = (date: string) =>
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.8rem;
 }
 .kpi-label .v-icon {
-  color: #6f9ede;
+  color: var(--bar-strong);
 }
 @container (max-width: 125px) {
   .kpi-label .v-icon {
@@ -971,7 +992,7 @@ const dayLabel = (date: string) =>
   margin-top: auto;
 }
 .kpi-foot small {
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.74rem;
 }
 .kpi-delta {
@@ -987,12 +1008,12 @@ const dayLabel = (date: string) =>
   white-space: nowrap;
 }
 .kpi-delta--good {
-  background: rgba(47, 158, 120, 0.24);
-  color: #8fe0b5;
+  background: rgba(var(--success-rgb), 0.24);
+  color: var(--text-success);
 }
 .kpi-delta--bad {
-  background: rgba(216, 102, 91, 0.22);
-  color: #ffb3aa;
+  background: rgba(var(--danger-line-rgb), 0.22);
+  color: var(--text-danger);
 }
 .dashboard-grid {
   grid-template-columns: minmax(0, 1fr);
@@ -1044,7 +1065,7 @@ const dayLabel = (date: string) =>
   text-align: right;
 }
 .status-list small {
-  color: #aab4c4;
+  color: var(--text-muted);
 }
 .ranking {
   display: grid;
@@ -1067,17 +1088,17 @@ const dayLabel = (date: string) =>
 .ranking-track {
   height: 8px;
   border-radius: 4px;
-  background: rgba(111, 158, 222, 0.16);
+  background: rgba(var(--color-steel-blue-rgb), 0.16);
 }
 .ranking-track i {
   display: block;
   height: 100%;
   border-radius: 4px;
-  background: #6f9ede;
+  background: var(--bar-strong);
 }
 .ranking small {
   min-width: 76px;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.76rem;
   text-align: right;
 }
@@ -1085,7 +1106,7 @@ const dayLabel = (date: string) =>
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  color: #a9c4e8;
+  color: var(--text-accent);
   cursor: pointer;
   font-size: 0.82rem;
 }
@@ -1112,8 +1133,8 @@ const dayLabel = (date: string) =>
 .data-table thead th {
   position: sticky;
   top: 0;
-  background: #0b1734;
-  color: #aab4c4;
+  background: var(--card-solid);
+  color: var(--text-muted);
 }
 
 @container (min-width: 560px) {

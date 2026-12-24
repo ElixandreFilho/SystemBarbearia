@@ -1,0 +1,128 @@
+/* Cores que mudam com o tema. Noturno é o padrão; o claro fica em [data-theme="light"].
+   Toda tela usa estes nomes em vez de escrever a cor direto. */
+:root {
+  --scheme: dark;
+  color-scheme: dark;
+  --shadow-rgb: 10, 13, 18;
+  --on-action: #ffffff;
+
+  /* Superfícies */
+  --page-bg: #060b1c;
+  --card-solid: #0b1734;
+  --card-bg: linear-gradient(145deg, #0b1734, #071126);
+  --card-form-bg: linear-gradient(160deg, #101d3c, #0a142c);
+  --card-form-line: var(--color-steel-blue);
+  --panel-line: #203867;
+  --sidebar-bg: linear-gradient(180deg, #0b1424 0%, #0a101c 100%);
+  --dialog-bg: #0f1b2e;
+  --dialog-line: #34517c;
+  --control-bg: rgba(16, 25, 46, 0.9);
+  --option-bg: #14233d;
+  --item-bg: rgba(24, 34, 53, 0.92);
+  --item-hover: rgba(31, 43, 68, 0.98);
+  --item-solid: #182b48;
+  --item-solid-hover: #182235;
+  --disabled-bg: #26364d;
+  --button-bg: rgba(var(--color-steel-blue-rgb), 0.14);
+  --button-hover: rgba(var(--color-steel-blue-rgb), 0.28);
+  --icon-button-bg: rgba(var(--color-steel-blue-rgb), 0.22);
+  --calendar-head: rgba(25, 37, 59, 0.9);
+  --calendar-time: rgba(12, 20, 34, 0.82);
+  --calendar-cell: rgba(13, 21, 36, 0.78);
+  --calendar-past: rgba(5, 9, 18, 0.72);
+
+  /* Textos */
+  --text-muted: #aab4c4;
+  --text-soft: #b4becd;
+  --text-note: #c3cede;
+  --text-accent: #9dbfe9;
+  --text-accent-strong: #cfe0f7;
+  --text-success: #8fe0b5;
+  --text-danger: #ffb3bd;
+  --text-warning: #ffcf8a;
+
+  /* Situações: contorno e preenchimento */
+  --success-rgb: 47, 158, 107;
+  --ok-line-rgb: 67, 189, 148;
+  --ok-fill-rgb: 25, 108, 82;
+  --warn-line-rgb: 231, 163, 79;
+  --warn-fill-rgb: 130, 84, 28;
+  --danger-line-rgb: 236, 93, 114;
+  --danger-fill-rgb: 178, 58, 77;
+
+  /* Colunas simples do dashboard */
+  --bar-soft: #35598a;
+  --bar-strong: #6f9ede;
+}
+
+:root[data-theme="light"] {
+  --scheme: light;
+  color-scheme: light;
+  --shadow-rgb: 24, 26, 30;
+
+  /* Mesmos nomes da paleta, com papéis iguais: "ink" é o fundo e "paper" é o texto. */
+  --color-ink: #f1f2f4;
+  --color-ink-rgb: 241, 242, 244;
+  --color-navy-deep: #ffffff;
+  --color-navy-deep-rgb: 255, 255, 255;
+  --color-navy: #e2e4e8;
+  --color-navy-rgb: 226, 228, 232;
+  --color-steel-blue: #4b5058;
+  --color-steel-blue-rgb: 75, 80, 88;
+  --color-steel-blue-hover: #33373d;
+  --color-steel-blue-active: #23262b;
+  --color-paper: #17181b;
+  --color-paper-rgb: 23, 24, 27;
+  --color-slate: #5f656f;
+  --color-slate-rgb: 95, 101, 111;
+  --color-confirmed: #1f7f55;
+  --color-completed: #4b5058;
+  --color-cancelled: #b93a2f;
+  --color-no-show: #96690a;
+  --color-action: #1b1c1f;
+  --color-action-hover: #3a3d43;
+
+  --page-bg: #f1f2f4;
+  --card-solid: #ffffff;
+  --card-bg: #ffffff;
+  --card-form-bg: #ffffff;
+  --card-form-line: #b9bdc5;
+  --panel-line: #dadde2;
+  --sidebar-bg: #ffffff;
+  --dialog-bg: #ffffff;
+  --dialog-line: #d0d3d9;
+  --control-bg: #ffffff;
+  --option-bg: #ffffff;
+  --item-bg: #f7f8f9;
+  --item-hover: #eceef1;
+  --item-solid: #f4f5f7;
+  --item-solid-hover: #eceef1;
+  --disabled-bg: #e3e5e9;
+  --button-bg: #ffffff;
+  --button-hover: #eceef1;
+  --icon-button-bg: #ffffff;
+  --calendar-head: #eceef1;
+  --calendar-time: #f7f8f9;
+  --calendar-cell: #ffffff;
+  --calendar-past: #eceef1;
+
+  --text-muted: #565c66;
+  --text-soft: #4f555e;
+  --text-note: #3a3f47;
+  --text-accent: #2b2e33;
+  --text-accent-strong: #1f2125;
+  --text-success: #0e6640;
+  --text-danger: #a01c32;
+  --text-warning: #7a4a00;
+
+  --success-rgb: 31, 127, 85;
+  --ok-line-rgb: 31, 127, 85;
+  --ok-fill-rgb: 60, 170, 120;
+  --warn-line-rgb: 176, 112, 20;
+  --warn-fill-rgb: 226, 160, 60;
+  --danger-line-rgb: 196, 48, 70;
+  --danger-fill-rgb: 224, 84, 104;
+
+  --bar-soft: #b4b8c0;
+  --bar-strong: #2b2e33;
+}

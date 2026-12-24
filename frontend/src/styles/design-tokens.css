@@ -44,8 +44,8 @@
   --surface-navy-strong-border: rgba(var(--color-navy-rgb), 0.55);
   --surface-ink-overlay: rgba(var(--color-ink-rgb), 0.92);
   --surface-navy-overlay: rgba(var(--color-navy-deep-rgb), 0.9);
-  --shadow-auth: 0 18px 48px rgba(var(--color-ink-rgb), 0.28);
-  --shadow-drag: 0 8px 18px rgba(var(--color-navy-deep-rgb), 0.08);
+  --shadow-auth: 0 18px 48px rgba(var(--shadow-rgb), 0.28);
+  --shadow-drag: 0 8px 18px rgba(var(--shadow-rgb), 0.08);
 
   --font-display: var(--font-heading);
   --font-ui: var(--font-body);

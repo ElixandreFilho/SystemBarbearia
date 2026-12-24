@@ -135,7 +135,7 @@ function select(time: string) {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 16px;
-  color: #ffb3bd;
+  color: var(--text-danger);
   font-size: 0.88rem;
 }
 .slot-grid {
@@ -148,9 +148,9 @@ function select(time: string) {
   min-height: 58px;
   place-content: center;
   gap: 2px;
-  border: 1px solid rgba(47, 158, 107, 0.6);
+  border: 1px solid rgba(var(--success-rgb), 0.6);
   border-radius: var(--radius-control);
-  background: rgba(47, 158, 107, 0.12);
+  background: rgba(var(--success-rgb), 0.12);
   color: var(--color-paper);
   cursor: pointer;
   text-align: center;
@@ -163,11 +163,11 @@ function select(time: string) {
   font-weight: 600;
 }
 .slot span {
-  color: #8fe0b5;
+  color: var(--text-success);
   font-size: 0.75rem;
 }
 .slot:not(:disabled):hover {
-  background: rgba(47, 158, 107, 0.24);
+  background: rgba(var(--success-rgb), 0.24);
 }
 .slot:focus-visible {
   outline: 2px solid var(--color-steel-blue);
@@ -179,7 +179,7 @@ function select(time: string) {
   background: rgba(var(--color-steel-blue-rgb), 0.12);
 }
 .slot--partial span {
-  color: #9dbfe9;
+  color: var(--text-accent);
 }
 .slot--partial:not(:disabled):hover {
   background: rgba(var(--color-steel-blue-rgb), 0.24);
@@ -187,7 +187,7 @@ function select(time: string) {
 .slot:disabled {
   border-color: rgba(var(--color-slate-rgb), 0.24);
   background: rgba(var(--color-ink-rgb), 0.4);
-  color: #a7b1c2;
+  color: var(--text-muted);
 }
 .slot:disabled span {
   color: inherit;
@@ -199,8 +199,9 @@ function select(time: string) {
 .slot--selected:not(:disabled):hover {
   border-color: var(--color-steel-blue);
   background: var(--color-action);
+  color: var(--on-action);
 }
 .slot--selected:not(:disabled) span {
-  color: #fff;
+  color: var(--on-action);
 }
 </style>

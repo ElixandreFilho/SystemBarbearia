@@ -2,11 +2,11 @@
    Ficam fora do componente (teleporte do Vuetify), por isso o prefixo global. */
 .v-overlay-container .v-dialog .v-card {
   overflow: hidden;
-  border: 1px solid #34517c;
+  border: 1px solid var(--dialog-line);
   border-radius: 16px !important;
-  background: #0f1b2e;
+  background: var(--dialog-bg);
   color: var(--color-paper);
-  box-shadow: 0 24px 70px rgba(var(--color-ink-rgb), 0.6);
+  box-shadow: 0 24px 70px rgba(var(--shadow-rgb), 0.6);
 }
 
 .v-overlay-container .v-dialog .v-card-title {
@@ -29,12 +29,12 @@
 
 .v-overlay-container .v-dialog .dialog-title-row .v-btn {
   flex: none;
-  color: #b4becd;
+  color: var(--text-soft);
 }
 
 .v-overlay-container .v-dialog .v-card-text {
   padding: 20px;
-  color: #b4becd;
+  color: var(--text-soft);
   font-size: 0.92rem;
   line-height: 1.55;
 }
@@ -93,7 +93,7 @@
 .v-overlay-container .v-dialog .action-note {
   margin: -4px 0 0;
   grid-column: 1 / -1;
-  color: #b4becd;
+  color: var(--text-soft);
   font-size: 0.8rem;
   text-align: center;
 }
@@ -101,7 +101,7 @@
 /* Campos: o rótulo fica dentro da caixa, sem cruzar a borda. */
 .v-overlay-container .v-dialog .v-field {
   border-radius: 10px;
-  background: #182b48;
+  background: var(--item-solid);
   color: var(--color-paper);
 }
 
@@ -115,7 +115,7 @@
 }
 
 .v-overlay-container .v-dialog .v-field--focused {
-  border-color: #8fb4e6;
+  border-color: var(--text-accent);
   box-shadow: var(--focus-ring);
 }
 
@@ -125,7 +125,7 @@
 
 .v-overlay-container .v-dialog .v-label,
 .v-overlay-container .v-dialog .v-field .v-icon {
-  color: #b4becd;
+  color: var(--text-soft);
   opacity: 1;
 }
 
@@ -136,7 +136,7 @@
 .v-overlay-container .v-dialog input,
 .v-overlay-container .v-dialog textarea {
   color: var(--color-paper);
-  color-scheme: dark;
+  color-scheme: var(--scheme);
 }
 
 .v-overlay-container .v-dialog .v-chip {
@@ -160,7 +160,7 @@
 
 .v-overlay-container .v-dialog .dialog-notice {
   margin: 0;
-  color: #ffcf8a;
+  color: var(--text-warning);
   font-size: 0.85rem;
 }
 
@@ -187,7 +187,7 @@
   place-items: center;
   border-radius: 50%;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-size: 1.25rem;
   font-weight: 700;
 }
@@ -202,14 +202,14 @@
   padding: 12px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.28);
   border-radius: 10px;
-  background: #182b48;
+  background: var(--item-solid);
 }
 
 .appointment-detail-grid small,
 .detail-notes small {
   display: block;
   margin-bottom: 6px;
-  color: #b4becd;
+  color: var(--text-soft);
   font-size: 0.74rem;
 }
 
@@ -246,18 +246,19 @@
   min-height: 54px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.35);
   border-radius: var(--radius-control);
-  background: #182b48;
+  background: var(--item-solid);
 }
 
 .v-overlay-container .more-sheet .v-list-item--active {
   border-color: var(--color-steel-blue);
   background: var(--color-action);
+  color: var(--on-action);
 }
 
 .v-overlay-container .more-sheet .more-sheet-logout {
-  border-color: rgba(236, 93, 114, 0.5);
-  background: rgba(178, 58, 77, 0.16);
-  color: #ffb3bd;
+  border-color: rgba(var(--danger-line-rgb), 0.5);
+  background: rgba(var(--danger-fill-rgb), 0.16);
+  color: var(--text-danger);
 }
 
 @media (max-width: 600px) {

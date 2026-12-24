@@ -5,7 +5,7 @@
   min-height: calc(100dvh - 64px);
   padding: 32px max(20px, env(safe-area-inset-right))
     calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-  background: #060b1c;
+  background: var(--page-bg);
   color: var(--color-paper);
 }
 
@@ -39,7 +39,7 @@
 
 .client-intro p {
   margin: 8px 0 0;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.95rem;
 }
 
@@ -59,7 +59,7 @@
 
 .client-hint {
   margin: 10px 0 0;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.8rem;
 }
 

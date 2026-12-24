@@ -59,7 +59,7 @@ function toggle(id: string) {
   padding: 12px 14px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
   color: var(--color-paper);
   cursor: pointer;
   text-align: left;
@@ -69,7 +69,7 @@ function toggle(id: string) {
 }
 .service-card:hover {
   border-color: rgba(var(--color-steel-blue-rgb), 0.72);
-  background: rgba(31, 43, 68, 0.98);
+  background: var(--item-hover);
 }
 .service-card--selected,
 .service-card--selected:hover {
@@ -87,12 +87,12 @@ function toggle(id: string) {
   place-items: center;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.62);
   border-radius: 8px;
-  color: #9dbfe9;
+  color: var(--text-accent);
 }
 .service-card--selected .service-check {
   border-color: var(--color-action);
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 .service-content {
   display: grid;

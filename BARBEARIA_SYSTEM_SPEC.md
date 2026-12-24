@@ -90,7 +90,7 @@ O núcleo do produto é o motor de disponibilidade: transformar duração de ser
 ## 3. Requisitos não funcionais
 
 - **RNF01 — Confiabilidade de agenda:** zero overbooking sob concorrência, garantido por mecanismo transacional no banco (não apenas validação de aplicação).
-- **RNF02 — Mobile-first:** uso majoritário em celular; interface Vuetify responsiva, testada em Android/iOS/tablet/desktop.
+- **RNF02 — Mobile-first:** uso majoritário em celular; interface Vuetify responsiva, testada em Android/iOS/tablet/desktop. Dois temas, noturno (azul) e claro (branco, cinza e preto): cada pessoa escolhe pelo botão no topo, a escolha fica no aparelho e a primeira visita segue a preferência do sistema. As cores ficam em `frontend/src/styles/themes.css`.
 - **RNF03 — Performance:** TTI < 3s em 4G médio; consultas de disponibilidade < 300ms p95; paginação em todas as listagens administrativas.
 - **RNF04 — Segurança:** conformidade com OWASP Top 10; nenhuma regra de negócio confiável apenas no frontend.
 - **RNF05 — Privacidade (LGPD):** dados pessoais (nome, e-mail, telefone) tratados como dado pessoal; minimização de dados enviados a serviços terceiros (Sentry não recebe PII); cliente pode solicitar exclusão de conta.

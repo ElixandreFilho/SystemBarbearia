@@ -57,7 +57,7 @@ const emit = defineEmits<{ close: [] }>();
   z-index: 1;
   top: 8px;
   right: 8px;
-  color: #b4becd;
+  color: var(--text-soft);
 }
 
 .person-content {
@@ -77,7 +77,7 @@ const emit = defineEmits<{ close: [] }>();
   border: 3px solid rgba(var(--color-steel-blue-rgb), 0.8);
   border-radius: 50%;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-size: 5rem;
   font-weight: 700;
 }
@@ -95,7 +95,7 @@ const emit = defineEmits<{ close: [] }>();
   min-height: 44px;
   align-items: center;
   gap: 8px;
-  color: #c9dcf5;
+  color: var(--text-accent-strong);
   overflow-wrap: anywhere;
 }
 </style>

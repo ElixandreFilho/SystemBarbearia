@@ -136,7 +136,7 @@ function setEdge(edge: "from" | "to", value: string) {
   align-items: center;
   gap: 10px;
   color: var(--color-paper);
-  color-scheme: dark;
+  color-scheme: var(--scheme);
   font-size: 0.84rem;
 }
 
@@ -147,7 +147,7 @@ function setEdge(edge: "from" | "to", value: string) {
   overflow: hidden;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.55);
   border-radius: 10px;
-  background: rgba(16, 25, 46, 0.9);
+  background: var(--control-bg);
 }
 
 .period-kinds button {
@@ -155,7 +155,7 @@ function setEdge(edge: "from" | "to", value: string) {
   padding: 0 10px;
   border: 0;
   background: transparent;
-  color: #c3cede;
+  color: var(--text-note);
   cursor: pointer;
   font-weight: 600;
 }
@@ -166,11 +166,11 @@ function setEdge(edge: "from" | "to", value: string) {
 
 .period-kinds button[aria-pressed="true"] {
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 
 .period-kinds button:focus-visible {
-  outline: 2px solid #8fb4e6;
+  outline: 2px solid var(--text-accent);
   outline-offset: -3px;
 }
 
@@ -206,7 +206,7 @@ function setEdge(edge: "from" | "to", value: string) {
   min-height: 44px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.55);
   border-radius: 10px;
-  background: #14233d;
+  background: var(--option-bg);
   color: var(--color-paper);
 }
 

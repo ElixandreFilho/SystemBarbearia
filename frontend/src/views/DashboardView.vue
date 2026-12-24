@@ -569,13 +569,13 @@ onMounted(loadAppointments);
 }
 .edit-dialog-intro {
   margin: 0;
-  color: #b4becd;
+  color: var(--text-soft);
   font-size: 0.88rem;
 }
 .edit-summary {
   display: flex;
   justify-content: space-between;
-  color: #b4becd;
+  color: var(--text-soft);
 }
 .edit-summary strong {
   color: var(--color-paper);
@@ -608,7 +608,7 @@ onMounted(loadAppointments);
   padding: 8px 12px;
   border: 1px solid rgba(var(--color-slate-rgb), 0.24);
   border-radius: 9px;
-  background: rgba(24, 34, 53, 0.92);
+  background: var(--item-bg);
   color: var(--color-paper);
   cursor: pointer;
   text-align: left;

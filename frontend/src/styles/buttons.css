@@ -29,8 +29,8 @@
 .v-btn.danger-button {
   min-height: 48px;
   background: var(--color-action);
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(var(--color-ink-rgb), 0.28);
+  color: var(--on-action);
+  box-shadow: 0 6px 16px rgba(var(--shadow-rgb), 0.28);
 }
 
 .v-btn.save-button:hover,
@@ -42,6 +42,7 @@
 .v-btn.complete-button,
 .v-btn.success-button {
   background: var(--color-success-action);
+  color: var(--on-action);
 }
 
 .v-btn.complete-button:hover,
@@ -51,6 +52,7 @@
 
 .v-btn.danger-button {
   background: var(--color-danger-action);
+  color: var(--on-action);
 }
 
 .v-btn.danger-button:hover {
@@ -62,24 +64,24 @@
 .v-btn.danger-outline-button {
   min-height: 48px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.6);
-  background: rgba(var(--color-steel-blue-rgb), 0.14);
-  color: #dce8f8;
+  background: var(--button-bg);
+  color: var(--text-accent-strong);
 }
 
 .v-btn.panel-action:hover,
 .v-btn.secondary-button:hover {
   border-color: var(--color-steel-blue);
-  background: rgba(var(--color-steel-blue-rgb), 0.28);
+  background: var(--button-hover);
 }
 
 .v-btn.danger-outline-button {
-  border-color: rgba(236, 93, 114, 0.6);
-  background: rgba(178, 58, 77, 0.16);
-  color: #ffb3bd;
+  border-color: rgba(var(--danger-line-rgb), 0.6);
+  background: rgba(var(--danger-fill-rgb), 0.16);
+  color: var(--text-danger);
 }
 
 .v-btn.danger-outline-button:hover {
-  background: rgba(178, 58, 77, 0.32);
+  background: rgba(var(--danger-fill-rgb), 0.32);
 }
 
 .v-btn:not(.v-btn--disabled):active {
@@ -92,8 +94,8 @@
 .v-btn.v-btn--disabled.secondary-button,
 .v-btn.v-btn--disabled.complete-button {
   border: 1px solid rgba(var(--color-slate-rgb), 0.3);
-  background: #26364d !important;
-  color: #a7b1c2 !important;
+  background: var(--disabled-bg) !important;
+  color: var(--text-muted) !important;
   opacity: 1;
   box-shadow: none;
 }

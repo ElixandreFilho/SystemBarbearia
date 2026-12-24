@@ -86,7 +86,7 @@ watch(
   gap: 2px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.42);
   border-radius: var(--radius-control);
-  background: rgba(16, 25, 46, 0.9);
+  background: var(--control-bg);
   color: var(--color-paper);
   cursor: pointer;
   scroll-snap-align: start;
@@ -106,6 +106,7 @@ watch(
 .day-button--selected:hover {
   border-color: var(--color-steel-blue);
   background: var(--color-action);
+  color: var(--on-action);
 }
 
 .day-button:focus-visible {

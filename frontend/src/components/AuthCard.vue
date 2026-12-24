@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useShopStore } from "../stores/shop";
+import ThemeToggle from "./ThemeToggle.vue";
 
 /** Moldura única de entrar, criar conta e recuperar senha. */
 withDefaults(
@@ -18,6 +19,7 @@ const shop = useShopStore();
 <template>
   <main class="auth-page">
     <section class="auth-card">
+      <ThemeToggle class="auth-theme" />
       <header class="auth-brand">
         <span class="auth-icon" aria-hidden="true"
           ><v-icon :icon="icon"
@@ -49,7 +51,7 @@ const shop = useShopStore();
   padding: max(24px, env(safe-area-inset-top))
     max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
-  background-color: #060b1c;
+  background-color: var(--page-bg);
   background-image:
     linear-gradient(
       135deg,
@@ -60,14 +62,20 @@ const shop = useShopStore();
   background-position: center;
   background-size: cover;
 }
+.auth-theme {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
 /* Mesma superfície dos formulários do painel. */
 .auth-card {
+  position: relative;
   width: min(100%, 420px);
   min-width: 0;
   padding: 28px 24px;
-  border: 1px solid var(--color-steel-blue);
+  border: 1px solid var(--card-form-line);
   border-radius: 12px;
-  background: linear-gradient(160deg, #101d3c, #0a142c);
+  background: var(--card-form-bg);
   box-shadow: var(--shadow-auth);
   color: var(--color-paper);
 }
@@ -83,7 +91,7 @@ const shop = useShopStore();
   place-items: center;
   border-radius: 10px;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 .auth-brand h1 {
   margin: 6px 0 0;
@@ -94,12 +102,12 @@ const shop = useShopStore();
 }
 .auth-brand p {
   margin: 6px 0 0;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.88rem;
 }
 .auth-brand .auth-shop {
   margin: 0;
-  color: #9dbfe9;
+  color: var(--text-accent);
   font-size: 0.95rem;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -109,7 +117,7 @@ const shop = useShopStore();
   border-radius: var(--radius-control);
 }
 .auth-body :deep(.v-alert.text-error) {
-  color: #ffb3bd !important;
+  color: var(--text-danger) !important;
 }
 .auth-body :deep(.v-input) {
   margin-bottom: 14px;
@@ -123,12 +131,12 @@ const shop = useShopStore();
   color: rgba(var(--color-slate-rgb), 0.6);
 }
 .auth-body :deep(.v-field-label.v-label) {
-  color: #b4becd;
+  color: var(--text-soft);
   opacity: 1;
 }
 .auth-body :deep(.v-field__prepend-inner .v-icon),
 .auth-body :deep(.v-field__append-inner .v-icon) {
-  color: #aab4c4;
+  color: var(--text-muted);
   opacity: 1;
 }
 .auth-links {
@@ -142,7 +150,7 @@ const shop = useShopStore();
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  color: #9dbfe9;
+  color: var(--text-accent);
   font-size: 0.85rem;
   text-decoration: none;
 }

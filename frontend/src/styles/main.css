@@ -12,7 +12,7 @@ body,
 
 body {
   background: var(--color-ink);
-  color: var(--ink);
+  color: var(--color-paper);
   font-family: var(--font-ui);
 }
 
@@ -59,7 +59,7 @@ body {
 }
 
 /* Overlays do Vuetify: selects, menus e listas precisam manter o contraste
-   do tema escuro mesmo quando são renderizados fora do componente original. */
+   do tema mesmo quando são renderizados fora do componente original. */
 .v-overlay-container .v-overlay__content {
   color: var(--color-paper);
 }
@@ -70,7 +70,7 @@ body {
   border-radius: var(--radius-btn);
   background: var(--color-navy-deep);
   color: var(--color-paper);
-  box-shadow: 0 16px 36px rgba(var(--color-ink-rgb), 0.42);
+  box-shadow: 0 16px 36px rgba(var(--shadow-rgb), 0.42);
 }
 
 .v-overlay-container .v-list-item {
@@ -102,9 +102,9 @@ body {
 }
 
 .v-application .v-alert--success {
-  border: 1px solid rgba(47, 158, 107, 0.52);
-  background: rgba(47, 158, 107, 0.14);
-  color: #8fe0b5;
+  border: 1px solid rgba(var(--success-rgb), 0.52);
+  background: rgba(var(--success-rgb), 0.14);
+  color: var(--text-success);
 }
 
 .v-application .v-alert--error,
@@ -115,8 +115,8 @@ body {
 }
 
 .v-application .v-alert--error {
-  border: 1px solid rgba(199, 81, 70, 0.58);
-  background: rgba(199, 81, 70, 0.14);
+  border: 1px solid rgba(var(--danger-line-rgb), 0.58);
+  background: rgba(var(--danger-line-rgb), 0.14);
 }
 
 .v-application .v-field--error:not(.v-field--disabled) .v-field__outline {
@@ -159,7 +159,7 @@ body {
   place-items: center;
   border-radius: 8px;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-size: 1rem;
 }
 .global-brand-name {
@@ -169,16 +169,22 @@ body {
   white-space: nowrap;
 }
 
-.v-btn.global-login {
+.global-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
+}
+
+.v-btn.global-login {
   flex: none;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.6);
-  background: rgba(var(--color-steel-blue-rgb), 0.14);
+  background: var(--button-bg);
   color: var(--color-paper);
 }
 
 .global-user {
-  margin-left: auto;
   display: inline-flex;
   min-width: 44px;
   min-height: 44px;
@@ -276,11 +282,11 @@ body:has(.auth-page) .global-app-bar {
   margin-top: calc(8px + env(safe-area-inset-top));
 }
 
-/* Texto do aviso e lista de busca ficam sobre fundo escuro em qualquer tela. */
+/* O aviso tem fundo verde ou vermelho escuro nos dois temas. */
 
 .app-toast .v-snackbar__content,
 .app-toast .v-btn {
-  color: #ffffff;
+  color: var(--on-action);
 }
 
 /* No iOS, campos com fonte menor que 16px dão zoom ao receber foco. */
@@ -306,7 +312,7 @@ input[type="time"] {
 /* Os campos escuros precisam do seletor nativo de data/hora em versão clara. */
 
 .admin-content input {
-  color-scheme: dark;
+  color-scheme: var(--scheme);
 }
 
 /* Recorte da câmera com o celular deitado. */
@@ -323,8 +329,9 @@ input[type="time"] {
 }
 
 /* Dicas e rótulos: o Vuetify reduz a opacidade e o texto perde contraste. */
-.v-application .v-messages {
-  color: #aab4c4;
+.v-application .v-messages,
+.v-overlay-container .v-messages {
+  color: var(--text-muted);
   opacity: 1;
 }
 
@@ -333,7 +340,7 @@ input[type="time"] {
 }
 
 .v-application .v-input--error .v-messages__message {
-  color: #ef8f86;
+  color: var(--text-danger);
 }
 
 .v-field-label.v-label {

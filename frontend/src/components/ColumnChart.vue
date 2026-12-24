@@ -59,15 +59,15 @@ const max = computed(() => Math.max(1, ...props.items.map((i) => i.value)));
   width: min(24px, 80%);
   flex: 0 1 auto;
   border-radius: 4px 4px 0 0;
-  background: #35598a;
+  background: var(--bar-soft);
 }
 .columns-plot i.peak {
-  background: #6f9ede;
+  background: var(--bar-strong);
 }
 .columns-label {
   display: block;
   margin-top: 8px;
-  color: #aab4c4;
+  color: var(--text-muted);
   font-size: 0.7rem;
   white-space: nowrap;
 }

@@ -289,18 +289,18 @@ const empty = computed(
   border: 0;
   background: transparent;
   cursor: pointer;
-  color: #c9dcf5;
+  color: var(--text-accent-strong);
   font-size: 0.84rem;
   font-weight: 600;
 }
 
 .history-views button[aria-pressed="true"] {
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
 }
 
 .history-views button:focus-visible {
-  outline: 2px solid #8fb4e6;
+  outline: 2px solid var(--text-accent);
   outline-offset: -3px;
 }
 
@@ -311,7 +311,7 @@ const empty = computed(
 .history-totals {
   flex-basis: 100%;
   margin: 0;
-  color: #b4becd;
+  color: var(--text-soft);
   font-size: 0.82rem;
 }
 
@@ -331,7 +331,7 @@ const empty = computed(
   padding: 12px;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.28);
   border-radius: 10px;
-  background: #182b48;
+  background: var(--item-solid);
 }
 
 .history-avatar {
@@ -342,7 +342,7 @@ const empty = computed(
   border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
   border-radius: 50%;
   background: var(--color-action);
-  color: #fff;
+  color: var(--on-action);
   font-weight: 700;
 }
 
@@ -366,32 +366,32 @@ const empty = computed(
   gap: 5px;
   padding: 2px 9px;
   border-radius: 99px;
-  background: rgba(47, 158, 120, 0.24);
-  color: #8fe0b5;
+  background: rgba(var(--success-rgb), 0.24);
+  color: var(--text-success);
   font-size: 0.76rem;
   font-weight: 600;
 }
 
 .history-count--none {
   background: rgba(var(--color-slate-rgb), 0.18);
-  color: #c3ccd9;
+  color: var(--text-note);
 }
 
 .history-status {
-  color: #a9c4e8;
+  color: var(--text-accent);
   font-weight: 600;
 }
 
 .history-status--completed {
-  color: #8fe0b5;
+  color: var(--text-success);
 }
 
 .history-status--cancelled {
-  color: #ffb3aa;
+  color: var(--text-danger);
 }
 
 .history-status--no_show {
-  color: #ffcf8a;
+  color: var(--text-warning);
 }
 
 @media (max-width: 600px) {
