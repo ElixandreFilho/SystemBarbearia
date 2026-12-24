@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
 
 import { ApiError, apiRequest } from "../services/api";
+import AuthCard from "../components/AuthCard.vue";
 import PasswordField from "../components/PasswordField.vue";
 
 const route = useRoute();
@@ -46,54 +47,39 @@ async function submit() {
 </script>
 
 <template>
-  <main class="auth-page auth-secondary-page">
-    <v-card class="auth-card" elevation="0">
-      <v-card-item>
-        <div class="auth-brand-icon">
-          <v-icon icon="mdi-lock-check-outline" aria-hidden="true" />
-        </div>
-        <v-card-title>Nova senha</v-card-title>
-        <v-card-subtitle
-          >Escolha uma senha segura para sua conta</v-card-subtitle
-        >
-      </v-card-item>
-
-      <v-card-text>
-        <v-alert v-if="errorMessage" type="error" variant="tonal">{{
-          errorMessage
-        }}</v-alert>
-        <v-alert v-if="done" type="success" variant="tonal"
-          >Senha alterada. Entre com a nova senha.</v-alert
-        >
-        <v-form v-else @submit.prevent="submit">
-          <PasswordField
-            v-model="password"
-            label="Nova senha"
-            prepend-inner-icon="mdi-lock-outline"
-            autocomplete="new-password"
-            variant="outlined"
-            class="auth-input"
-            hint="Mínimo de 8 caracteres"
-            persistent-hint
-            required
-          />
-          <PasswordField
-            v-model="confirmation"
-            label="Confirmar senha"
-            prepend-inner-icon="mdi-lock-outline"
-            autocomplete="new-password"
-            variant="outlined"
-            class="auth-input"
-            required
-          />
-          <v-btn type="submit" block :loading="loading"
-            >Salvar nova senha</v-btn
-          >
-        </v-form>
-        <div class="auth-link-row">
-          <router-link to="/login">Voltar para o login</router-link>
-        </div>
-      </v-card-text>
-    </v-card>
-  </main>
+  <AuthCard
+    title="Nova senha"
+    subtitle="Escolha uma senha segura para sua conta"
+    icon="mdi-lock-check-outline"
+    :error="errorMessage"
+    :success="done ? 'Senha alterada. Entre com a nova senha.' : ''"
+  >
+    <v-form v-if="!done" @submit.prevent="submit">
+      <PasswordField
+        v-model="password"
+        label="Nova senha"
+        prepend-inner-icon="mdi-lock-outline"
+        variant="outlined"
+        autocomplete="new-password"
+        hint="Mínimo de 8 caracteres"
+        persistent-hint
+        required
+      />
+      <PasswordField
+        v-model="confirmation"
+        label="Confirmar senha"
+        prepend-inner-icon="mdi-lock-outline"
+        variant="outlined"
+        autocomplete="new-password"
+        hide-details="auto"
+        required
+      />
+      <v-btn type="submit" block class="save-button" :loading="loading"
+        >Salvar nova senha</v-btn
+      >
+    </v-form>
+    <template #links>
+      <router-link to="/login">Voltar para o login</router-link>
+    </template>
+  </AuthCard>
 </template>

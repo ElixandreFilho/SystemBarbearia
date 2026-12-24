@@ -89,6 +89,7 @@
 /* Desativado continua legível: some a cor de ação, não o texto. */
 .v-btn.v-btn--disabled.save-button,
 .v-btn.v-btn--disabled.book-button,
+.v-btn.v-btn--disabled.secondary-button,
 .v-btn.v-btn--disabled.complete-button {
   border: 1px solid rgba(var(--color-slate-rgb), 0.3);
   background: #26364d !important;
@@ -99,6 +100,7 @@
 
 .v-btn.v-btn--disabled.save-button > .v-btn__overlay,
 .v-btn.v-btn--disabled.book-button > .v-btn__overlay,
+.v-btn.v-btn--disabled.secondary-button > .v-btn__overlay,
 .v-btn.v-btn--disabled.complete-button > .v-btn__overlay {
   opacity: 0;
 }

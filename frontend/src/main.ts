@@ -15,6 +15,7 @@ import './styles/tokens.css'
 import './styles/design-tokens.css'
 import './styles/main.css'
 import './styles/panel.css'
+import './styles/client.css'
 import './styles/buttons.css'
 import './styles/dialogs.css'
 

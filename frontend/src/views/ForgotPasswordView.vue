@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
+import AuthCard from "../components/AuthCard.vue";
 import { ApiError, apiRequest } from "../services/api";
 
 const email = ref("");
@@ -33,44 +34,30 @@ async function submit() {
 </script>
 
 <template>
-  <main class="auth-page auth-secondary-page">
-    <v-card class="auth-card" elevation="0">
-      <v-card-item>
-        <div class="auth-brand-icon">
-          <v-icon icon="mdi-lock-reset" aria-hidden="true" />
-        </div>
-        <v-card-title>Recuperar senha</v-card-title>
-        <v-card-subtitle
-          >Enviaremos as instruções para seu e-mail</v-card-subtitle
-        >
-      </v-card-item>
-
-      <v-card-text>
-        <v-alert v-if="errorMessage" type="error" variant="tonal">{{
-          errorMessage
-        }}</v-alert>
-        <v-alert v-if="successMessage" type="success" variant="tonal">{{
-          successMessage
-        }}</v-alert>
-        <v-form @submit.prevent="submit">
-          <v-text-field
-            v-model="email"
-            label="E-mail"
-            type="email"
-            prepend-inner-icon="mdi-email-outline"
-            autocomplete="email"
-            variant="outlined"
-            class="auth-input"
-            required
-          />
-          <v-btn type="submit" block :loading="loading"
-            >Enviar instruções</v-btn
-          >
-        </v-form>
-        <div class="auth-link-row">
-          <router-link to="/login">Voltar para o login</router-link>
-        </div>
-      </v-card-text>
-    </v-card>
-  </main>
+  <AuthCard
+    title="Recuperar senha"
+    subtitle="Enviaremos as instruções para seu e-mail"
+    icon="mdi-lock-reset"
+    :error="errorMessage"
+    :success="successMessage"
+  >
+    <v-form @submit.prevent="submit">
+      <v-text-field
+        v-model="email"
+        label="E-mail"
+        prepend-inner-icon="mdi-email-outline"
+        variant="outlined"
+        type="email"
+        autocomplete="email"
+        hide-details="auto"
+        required
+      />
+      <v-btn type="submit" block class="save-button" :loading="loading"
+        >Enviar instruções</v-btn
+      >
+    </v-form>
+    <template #links>
+      <router-link to="/login">Voltar para o login</router-link>
+    </template>
+  </AuthCard>
 </template>

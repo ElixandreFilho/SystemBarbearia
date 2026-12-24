@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "../services/api";
 import { useAuthStore } from "../stores/auth";
+import AuthCard from "../components/AuthCard.vue";
+import DraftNote from "../components/DraftNote.vue";
 import PasswordField from "../components/PasswordField.vue";
 
 const router = useRouter();
@@ -42,61 +44,59 @@ async function submit() {
 </script>
 
 <template>
-  <main class="auth-page auth-secondary-page">
-    <v-card class="auth-card">
-      <v-card-item>
-        <div class="auth-brand-icon" aria-hidden="true">
-          <v-icon icon="mdi-content-cut" />
-        </div>
-        <v-card-title>Criar conta</v-card-title>
-        <v-card-subtitle>Informe seus dados para começar</v-card-subtitle>
-      </v-card-item>
-      <v-card-text>
-        <v-alert v-if="errorMessage" type="error" variant="tonal">{{
-          errorMessage
-        }}</v-alert>
-        <v-form @submit.prevent="submit">
-          <v-text-field
-            v-model="fullName"
-            class="auth-input"
-            label="Nome completo"
-            prepend-inner-icon="mdi-account-outline"
-            autocomplete="name"
-            required
-          />
-          <v-text-field
-            v-model="email"
-            class="auth-input"
-            label="E-mail"
-            prepend-inner-icon="mdi-email-outline"
-            type="email"
-            autocomplete="email"
-          />
-          <v-text-field
-            v-model="phone"
-            class="auth-input"
-            label="Telefone"
-            type="tel"
-            prepend-inner-icon="mdi-phone-outline"
-            autocomplete="tel"
-          />
-          <PasswordField
-            v-model="password"
-            class="auth-input"
-            label="Senha"
-            prepend-inner-icon="mdi-lock-outline"
-            autocomplete="new-password"
-            minlength="8"
-            hint="Mínimo de 8 caracteres"
-            persistent-hint
-            required
-          />
-          <v-btn block type="submit" :loading="loading">Criar conta</v-btn>
-        </v-form>
-        <div class="auth-link-row">
-          <router-link to="/login">Já tenho uma conta</router-link>
-        </div>
-      </v-card-text>
-    </v-card>
-  </main>
+  <AuthCard
+    title="Criar conta"
+    subtitle="Informe seus dados para começar"
+    icon="mdi-account-plus-outline"
+    :error="errorMessage"
+  >
+    <DraftNote action="Crie sua conta" />
+    <v-form @submit.prevent="submit">
+      <v-text-field
+        v-model="fullName"
+        label="Nome completo"
+        prepend-inner-icon="mdi-account-outline"
+        variant="outlined"
+        autocomplete="name"
+        hide-details="auto"
+        required
+      />
+      <v-text-field
+        v-model="email"
+        label="E-mail"
+        prepend-inner-icon="mdi-email-outline"
+        variant="outlined"
+        type="email"
+        autocomplete="email"
+        hide-details="auto"
+      />
+      <v-text-field
+        v-model="phone"
+        label="Telefone"
+        prepend-inner-icon="mdi-phone-outline"
+        variant="outlined"
+        type="tel"
+        autocomplete="tel"
+        hide-details="auto"
+      />
+      <PasswordField
+        v-model="password"
+        label="Senha"
+        prepend-inner-icon="mdi-lock-outline"
+        variant="outlined"
+        autocomplete="new-password"
+        minlength="8"
+        hint="Mínimo de 8 caracteres"
+        persistent-hint
+        required
+      />
+      <v-btn type="submit" block class="save-button" :loading="loading"
+        >Criar conta</v-btn
+      >
+    </v-form>
+    <template #links>
+      <router-link to="/login">Já tenho uma conta</router-link>
+      <router-link to="/">Ver horários disponíveis</router-link>
+    </template>
+  </AuthCard>
 </template>

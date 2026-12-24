@@ -1,11 +1,11 @@
-/* Base visual do painel administrativo, compartilhada por todas as telas.
-   Vale só dentro de .admin-content; os modais têm regras próprias em dialogs.css. */
-.admin-content {
+/* Base visual compartilhada pelo painel administrativo e pelas telas do cliente.
+   Vale só dentro de .admin-content e .client-content; os modais têm regras próprias em dialogs.css. */
+:is(.admin-content, .client-content) {
   --panel-border: #203867;
   --panel-muted: #aab4c4;
 }
 
-.admin-content .sr-only {
+:is(.admin-content, .client-content) .sr-only {
   position: absolute;
   overflow: hidden;
   width: 1px;
@@ -14,7 +14,7 @@
   white-space: nowrap;
 }
 
-.admin-content .panel {
+:is(.admin-content, .client-content) .panel {
   min-width: 0;
   padding: 20px;
   border: 1px solid var(--panel-border);
@@ -24,13 +24,13 @@
 }
 
 /* Formulários ganham o contorno azul do "Agendar cliente". */
-.admin-content .panel--form {
+:is(.admin-content, .client-content) .panel--form {
   border-color: var(--color-steel-blue);
   background: linear-gradient(160deg, #101d3c, #0a142c);
   scroll-margin-top: 84px;
 }
 
-.admin-content .panel-heading {
+:is(.admin-content, .client-content) .panel-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -38,12 +38,12 @@
   margin-bottom: 20px;
 }
 
-.admin-content .panel-heading > div:not(.segmented) {
+:is(.admin-content, .client-content) .panel-heading > div:not(.segmented) {
   min-width: 0;
   flex: 1 1 160px;
 }
 
-.admin-content .panel-heading h2 {
+:is(.admin-content, .client-content) .panel-heading h2 {
   margin: 0;
   color: var(--color-paper);
   font-family: var(--font-ui);
@@ -52,13 +52,13 @@
   line-height: 1.25;
 }
 
-.admin-content .panel-heading p {
+:is(.admin-content, .client-content) .panel-heading p {
   margin: 3px 0 0;
   color: var(--panel-muted);
   font-size: 0.8rem;
 }
 
-.admin-content .panel-icon {
+:is(.admin-content, .client-content) .panel-icon {
   display: grid;
   width: 42px;
   height: 42px;
@@ -69,7 +69,7 @@
   color: #fff;
 }
 
-.admin-content .panel-empty {
+:is(.admin-content, .client-content) .panel-empty {
   margin: 0;
   padding: 28px 16px;
   border: 1px dashed rgba(var(--color-slate-rgb), 0.34);
@@ -79,7 +79,7 @@
   text-align: center;
 }
 
-.admin-content .panel-subtitle {
+:is(.admin-content, .client-content) .panel-subtitle {
   margin: 24px 0 12px;
   color: var(--color-paper);
   font-size: 0.92rem;
@@ -87,7 +87,7 @@
 }
 
 /* Alternador, igual ao Lista/Calendário da Agenda */
-.admin-content .segmented {
+:is(.admin-content, .client-content) .segmented {
   display: inline-flex;
   overflow: hidden;
   border: 1px solid rgba(var(--color-steel-blue-rgb), 0.62);
@@ -95,7 +95,7 @@
   background: rgba(16, 25, 46, 0.9);
 }
 
-.admin-content .segmented button {
+:is(.admin-content, .client-content) .segmented button {
   min-width: 0;
   min-height: 44px;
   flex: 1 1 auto;
@@ -107,26 +107,26 @@
   font: 600 0.82rem var(--font-ui);
 }
 
-.admin-content .segmented button:hover {
+:is(.admin-content, .client-content) .segmented button:hover {
   background: rgba(var(--color-steel-blue-rgb), 0.16);
 }
 
-.admin-content .segmented button[aria-pressed="true"] {
+:is(.admin-content, .client-content) .segmented button[aria-pressed="true"] {
   background: var(--color-action);
   color: #fff;
 }
 
-.admin-content .segmented button:focus-visible {
+:is(.admin-content, .client-content) .segmented button:focus-visible {
   outline-offset: -3px;
 }
 
 /* Cartões de lista, iguais aos da Agenda */
-.admin-content .panel-list {
+:is(.admin-content, .client-content) .panel-list {
   display: grid;
   gap: 10px;
 }
 
-.admin-content .list-card {
+:is(.admin-content, .client-content) .list-card {
   display: grid;
   grid-auto-columns: auto;
   grid-auto-flow: column;
@@ -142,17 +142,17 @@
     background-color var(--motion-fast);
 }
 
-.admin-content .list-card:hover {
+:is(.admin-content, .client-content) .list-card:hover {
   border-color: rgba(var(--color-steel-blue-rgb), 0.72);
   background: rgba(31, 43, 68, 0.98);
 }
 
-.admin-content .list-card--inactive .list-card-avatar {
+:is(.admin-content, .client-content) .list-card--inactive .list-card-avatar {
   border-color: rgba(var(--color-slate-rgb), 0.5);
   background: rgba(var(--color-slate-rgb), 0.28);
 }
 
-.admin-content .list-card-avatar {
+:is(.admin-content, .client-content) .list-card-avatar {
   display: grid;
   width: 42px;
   height: 42px;
@@ -164,50 +164,50 @@
   font-weight: 700;
 }
 
-.admin-content .list-card-main {
+:is(.admin-content, .client-content) .list-card-main {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.admin-content .list-card-main strong,
-.admin-content .list-card-main span,
-.admin-content .list-card-meta strong {
+:is(.admin-content, .client-content) .list-card-main strong,
+:is(.admin-content, .client-content) .list-card-main span,
+:is(.admin-content, .client-content) .list-card-meta strong {
   display: block;
 }
 
-.admin-content .list-card strong {
+:is(.admin-content, .client-content) .list-card strong {
   color: var(--color-paper);
   font-size: 0.9rem;
   font-weight: 600;
 }
 
-.admin-content .list-card-main span {
+:is(.admin-content, .client-content) .list-card-main span {
   margin-top: 3px;
   color: var(--panel-muted);
   font-size: 0.78rem;
 }
 
-.admin-content .list-card-meta {
+:is(.admin-content, .client-content) .list-card-meta {
   display: grid;
   justify-items: end;
   gap: 4px;
 }
 
-.admin-content .list-card-time {
+:is(.admin-content, .client-content) .list-card-time {
   min-width: 52px;
   color: #8fb4e6;
   font-size: 1.05rem;
   font-weight: 600;
 }
 
-.admin-content .list-card-time small {
+:is(.admin-content, .client-content) .list-card-time small {
   display: block;
   color: var(--panel-muted);
   font-size: 0.72rem;
   font-weight: 400;
 }
 
-.admin-content .status-dot {
+:is(.admin-content, .client-content) .status-dot {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -216,7 +216,7 @@
   white-space: nowrap;
 }
 
-.admin-content .status-dot::before {
+:is(.admin-content, .client-content) .status-dot::before {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -224,16 +224,16 @@
   content: "";
 }
 
-.admin-content .status-dot--on::before {
+:is(.admin-content, .client-content) .status-dot--on::before {
   background: var(--color-confirmed);
 }
 
-.admin-content .list-card-actions {
+:is(.admin-content, .client-content) .list-card-actions {
   display: flex;
   gap: 4px;
 }
 
-.admin-content .icon-action {
+:is(.admin-content, .client-content) .icon-action {
   display: grid;
   width: 44px;
   height: 44px;
@@ -245,64 +245,64 @@
   cursor: pointer;
 }
 
-.admin-content .icon-action:hover {
+:is(.admin-content, .client-content) .icon-action:hover {
   background: var(--color-action);
 }
 
 /* Campos e botão principal */
-.admin-content .panel .v-field {
+:is(.admin-content, .client-content) .panel .v-field {
   border-radius: 8px;
   background: rgba(var(--color-ink-rgb), 0.34);
 }
 
-.admin-content .panel .v-label,
-.admin-content .panel input,
-.admin-content .panel textarea {
+:is(.admin-content, .client-content) .panel .v-label,
+:is(.admin-content, .client-content) .panel input,
+:is(.admin-content, .client-content) .panel textarea {
   color: var(--color-paper);
 }
 
-.admin-content .panel .v-messages {
+:is(.admin-content, .client-content) .panel .v-messages {
   color: var(--panel-muted);
 }
 
-.admin-content .panel-fields {
+:is(.admin-content, .client-content) .panel-fields {
   display: grid;
   gap: 14px;
 }
 
-.admin-content .panel-fields-row {
+:is(.admin-content, .client-content) .panel-fields-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
   gap: 14px 12px;
 }
 
 /* Rótulos longos precisam de mais largura para não serem cortados. */
-.admin-content .panel-fields-row--wide {
+:is(.admin-content, .client-content) .panel-fields-row--wide {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 }
 
-.admin-content .panel-fields .save-button {
+:is(.admin-content, .client-content) .panel-fields .save-button {
   margin-top: 6px;
 }
 
 @media (min-width: 1280px) {
-  .admin-content .panel--sticky {
+  :is(.admin-content, .client-content) .panel--sticky {
     position: sticky;
     top: 96px;
   }
 }
 
 @media (max-width: 600px) {
-  .admin-content .panel {
+  :is(.admin-content, .client-content) .panel {
     padding: 16px 12px;
   }
 
   /* Situação, valor e ações descem para o nome ocupar a linha inteira. */
-  .admin-content .list-card {
+  :is(.admin-content, .client-content) .list-card {
     padding: 12px;
   }
 
-  .admin-content .list-card:has(.list-card-actions):has(.list-card-meta) {
+  :is(.admin-content, .client-content) .list-card:has(.list-card-actions):has(.list-card-meta) {
     grid-auto-flow: row;
     grid-template-columns: auto minmax(0, 1fr) auto;
 

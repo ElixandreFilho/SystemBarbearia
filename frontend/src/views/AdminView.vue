@@ -173,7 +173,7 @@ const shopSettings = ref<ShopSettings | null>(null);
 const settingsForm = ref({
   name: "",
   timezone: "",
-  booking_window_days: "2",
+  booking_days: "7",
   min_cancellation_notice_minutes: "60",
   no_show_grace_minutes: "30",
   slot_granularity_minutes: "30",
@@ -897,7 +897,8 @@ async function loadAdminData() {
     settingsForm.value = {
       name: settingsData.name,
       timezone: settingsData.timezone,
-      booking_window_days: String(settingsData.booking_window_days),
+      // O servidor guarda os dias depois de hoje; na tela, hoje também conta.
+      booking_days: String(settingsData.booking_window_days + 1),
       min_cancellation_notice_minutes: String(
         settingsData.min_cancellation_notice_minutes,
       ),
@@ -1668,7 +1669,7 @@ async function saveShopSettings() {
         body: JSON.stringify({
           name: settingsForm.value.name.trim(),
           timezone: settingsForm.value.timezone.trim(),
-          booking_window_days: Number(settingsForm.value.booking_window_days),
+          booking_window_days: Number(settingsForm.value.booking_days) - 1,
           min_cancellation_notice_minutes: Number(
             settingsForm.value.min_cancellation_notice_minutes,
           ),
@@ -2869,9 +2870,13 @@ onMounted(async () => {
                     variant="outlined"
                   />
                   <v-text-field
-                    v-model="settingsForm.booking_window_days"
+                    v-model="settingsForm.booking_days"
                     label="Dias para agendar"
+                    hint="De 1 a 31, contando hoje"
+                    persistent-hint
                     type="number"
+                    min="1"
+                    max="31"
                     variant="outlined"
                   />
                 </div>

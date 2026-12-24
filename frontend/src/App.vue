@@ -38,13 +38,15 @@ watch(
 
 <template>
   <v-app>
-    <v-app-bar v-if="auth.user" class="global-app-bar">
+    <v-app-bar v-if="auth.user || route.path === '/'" class="global-app-bar">
       <v-app-bar-title class="global-brand"
         ><span class="global-brand-mark" aria-hidden="true"
           ><v-icon icon="mdi-content-cut" size="17" /></span
         ><span class="global-brand-name">{{ shop.name }}</span></v-app-bar-title
       >
+      <v-btn v-if="!auth.user" class="global-login" to="/login">Entrar</v-btn>
       <button
+        v-else
         class="global-user"
         type="button"
         title="Meu perfil"

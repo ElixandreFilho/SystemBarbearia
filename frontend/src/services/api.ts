@@ -19,6 +19,7 @@ const FIELD_LABELS: Record<string, string> = {
   name: 'nome',
   price_cents: 'preço',
   duration_minutes: 'duração',
+  booking_window_days: 'dias para agendar (de 1 a 31)',
   timezone: 'fuso horário',
   date: 'data',
   start_time: 'horário inicial',

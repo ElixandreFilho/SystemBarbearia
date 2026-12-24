@@ -67,8 +67,6 @@
   --hairline-dark: rgba(var(--color-paper-rgb), 0.16);
   --hairline-strong: rgba(var(--color-slate-rgb), 0.46);
   --focus-ring: 0 0 0 3px rgba(var(--color-steel-blue-rgb), 0.32);
-  --auth-surface: #15243b;
-  --auth-surface-hover: #1a2b45;
 
   --motion-fast: 180ms ease;
   --motion-normal: 280ms ease;

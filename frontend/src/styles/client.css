@@ -1,0 +1,99 @@
+/* Estrutura das telas do cliente. Cards, títulos e listas vêm de panel.css,
+   os mesmos do painel administrativo. */
+.client-content {
+  min-width: 0;
+  min-height: calc(100dvh - 64px);
+  padding: 32px max(20px, env(safe-area-inset-right))
+    calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: #060b1c;
+  color: var(--color-paper);
+}
+
+.client-container {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.client-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.client-intro > div {
+  min-width: 0;
+}
+
+.client-intro h1 {
+  margin: 0;
+  color: var(--color-paper);
+  font-family: var(--font-ui);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.client-intro p {
+  margin: 8px 0 0;
+  color: #aab4c4;
+  font-size: 0.95rem;
+}
+
+/* Uma coluna na ordem de uso; no computador, os serviços acompanham à direita. */
+.client-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.client-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.client-hint {
+  margin: 10px 0 0;
+  color: #aab4c4;
+  font-size: 0.8rem;
+}
+
+@media (min-width: 1100px) {
+  .client-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: 20px;
+  }
+
+  .client-grid > .panel--form {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 600px) {
+  .client-content {
+    padding-top: 22px;
+    padding-inline: 12px;
+  }
+
+  .client-intro {
+    margin-bottom: 18px;
+  }
+
+  .client-intro h1 {
+    font-size: 1.6rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .client-content {
+    padding-inline: 8px;
+  }
+}
