@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 
-from app.dependencies import DbSession, get_current_user, require_role
+from app.dependencies import DbSession, get_visitor_or_user, require_role
 from app.audit import record_audit
 from app.models import Service, User, UserRole
 from app.schemas import ServiceCreate, ServiceResponse, ServiceUpdate
@@ -14,7 +14,7 @@ router = APIRouter(tags=["services"])
 
 @router.get("/api/v1/services", response_model=list[ServiceResponse])
 async def list_active_services(
-    _: Annotated[User, Depends(get_current_user)],
+    _: Annotated[User | None, Depends(get_visitor_or_user)],
     db: DbSession,
 ) -> list[Service]:
     result = await db.scalars(select(Service).where(Service.is_active.is_(True)).order_by(Service.name))

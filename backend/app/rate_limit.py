@@ -59,4 +59,13 @@ login_by_ip = RateLimiter(limit=30, window_seconds=15 * 60)
 register_by_ip = RateLimiter(limit=20, window_seconds=60 * 60)
 password_reset_by_ip = RateLimiter(limit=10, window_seconds=15 * 60)
 password_reset_by_account = RateLimiter(limit=3, window_seconds=15 * 60)
-ALL_LIMITERS = (login_by_account, login_by_ip, register_by_ip, password_reset_by_ip, password_reset_by_account)
+# Folgado: a agenda aberta se atualiza sozinha e várias pessoas podem dividir o mesmo IP.
+public_schedule_by_ip = RateLimiter(limit=240, window_seconds=60)
+ALL_LIMITERS = (
+    login_by_account,
+    login_by_ip,
+    register_by_ip,
+    password_reset_by_ip,
+    password_reset_by_account,
+    public_schedule_by_ip,
+)

@@ -116,7 +116,7 @@ O núcleo do produto é o motor de disponibilidade: transformar duração de ser
 - Exemplo do enunciado (capacidade 2): Cliente A 08:00–08:30 e Cliente B 08:00–08:30 → 08:00 fica cheio para qualquer serviço que sobreponha esse intervalo; 08:30 continua livre normalmente.
 
 ### 4.3 Janela de agendamento do cliente
-**[DECISÃO] Interpretação de "no próprio dia até dois dias antes".** Interpretado como: o cliente pode agendar para **hoje (D+0), amanhã (D+1) ou depois de amanhã (D+2)** — uma janela corrida de 3 dias incluindo hoje. Essa regra é validada **no backend**, no endpoint de criação de agendamento e no de disponibilidade, comparando com a data/hora atual do servidor (timezone da barbearia, não do cliente). O ADMIN não tem esse limite ao criar/editar manualmente.
+**[DECISÃO] Período para agendar.** O cliente pode agendar para **os próximos 7 dias, contando hoje (D+0 a D+6)**. O administrador pode mudar esse período em Configurações. Essa regra é validada **no backend**, no endpoint de criação de agendamento e no de disponibilidade, comparando com a data/hora atual do servidor (timezone da barbearia, não do cliente). O ADMIN não tem esse limite ao criar/editar manualmente.
 
 ### 4.4 Horário de funcionamento e intervalos
 **[DECISÃO] Modelagem de intervalos (pausa/almoço).** Em vez de um único par `open_time`/`close_time` por dia da semana (que não suporta pausa no meio do dia sem gambiarra), `BusinessHours` permite **múltiplas linhas por dia da semana**, cada uma um intervalo de funcionamento. Ex.: terça-feira = duas linhas (08:00–12:00) e (13:00–19:00) → o "buraco" das 12:00–13:00 é automaticamente não-agendável, sem precisar de um campo `break_start/break_end` separado. Um dia totalmente fechado (ex.: segunda) simplesmente não tem nenhuma linha.
@@ -274,7 +274,7 @@ frontend/
 | Entidade | Campos principais | Observações |
 |---|---|---|
 | **User** | id (UUID, PK), full_name, email (nullable, unique), phone (nullable, unique), password_hash, role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
-| **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 2), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
+| **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
 | **Service** | id, name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
 | **BusinessHours** | id, weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
 | **SpecialDate** | id, date (unique), is_closed, custom_open_time, custom_close_time, label | Feriados/exceções |
@@ -332,11 +332,12 @@ GET    /api/v1/avatars/{id}
 Barbearia (público)
 GET    /api/v1/shop
 
-Catálogo (público autenticado)
+Catálogo (público, com limite por IP)
 GET    /api/v1/services
 
-Disponibilidade
-GET    /api/v1/availability?date=&service_ids=
+Disponibilidade (público, com limite por IP; nunca informa de quem é o horário ocupado)
+GET    /api/v1/booking-rules
+GET    /api/v1/availability?date=&service_ids=   # sem service_ids: livre = cabe o serviço mais curto
 
 Agendamentos (cliente)
 POST   /api/v1/appointments
@@ -358,7 +359,7 @@ DELETE /api/v1/admin/services/{id}        # desativa (soft)
 
 Admin — agenda
 GET    /api/v1/admin/appointments?date=&status=
-POST   /api/v1/admin/appointments         # criação manual (ignora janela D+2)
+POST   /api/v1/admin/appointments         # criação manual (ignora o período do cliente)
 PATCH  /api/v1/admin/appointments/{id}
 PATCH  /api/v1/admin/appointments/{id}/cancel
 PATCH  /api/v1/admin/appointments/{id}/complete
@@ -393,7 +394,7 @@ Todas as rotas `/admin/*` exigem `role=ADMIN` via dependency do FastAPI; todas a
 ## 11. Fluxos principais
 
 **Cliente — agendar:**
-1. Login/registro → 2. `GET /services` → 3. seleciona 1+ serviços (frontend soma duração/preço) → 4. escolhe data dentro de D0–D2 → 5. `GET /availability` com `service_ids` (duração total) → 6. escolhe horário → 7. `POST /appointments` (backend revalida tudo) → 8. recebe confirmação (resposta + e-mail via Resend) → 9. vê o agendamento em "Meus agendamentos".
+1. Abre o sistema na agenda, sem login: horários marcados como Livre ou Ocupado, atualizados a cada 20 s → 2. escolhe data dentro do período configurado e um horário livre → 3. seleciona 1+ serviços (`GET /services`; a agenda se ajusta à duração total via `GET /availability` com `service_ids`) → 4. login/registro, mantendo a escolha → 5. volta à área do cliente com tudo preenchido → 6. confirma → 7. `POST /appointments` (backend revalida tudo) → 8. recebe confirmação (resposta + e-mail via Resend) → 9. vê o agendamento em "Meus agendamentos".
 
 **Admin — dia a dia:**
 Login → Dashboard (resumo do dia) → Agenda (visão dia/semana) → clique em horário livre para criar manual, ou em agendamento existente para editar/cancelar/concluir → Clientes/Serviços/Configurações conforme necessário.
@@ -483,7 +484,7 @@ Cada disparo grava um registro em `Notification` (auditoria de envio), mas não 
 ## 17. Estratégia de testes
 
 - **Unitários (backend):** cálculo de duração total, geração de slots candidatos, cálculo de sobreposição/capacidade, transições de estado do `Appointment` (o que é permitido a partir de cada status), cálculo sob demanda de "possível no-show" (seção 4.7).
-- **Integração (backend):** cada endpoint via `httpx.AsyncClient` contra um banco de testes real (Postgres em container), incluindo casos de borda (fora da janela D0–D2, capacidade excedida, horário fora do funcionamento).
+- **Integração (backend):** cada endpoint via `httpx.AsyncClient` contra um banco de testes real (Postgres em container), incluindo casos de borda (fora do período para agendar, capacidade excedida, horário fora do funcionamento).
 - **Concorrência:** teste que dispara N requisições `POST /appointments` simultâneas para o mesmo horário com capacidade configurada em 2, e verifica que exatamente 2 são aceitas e as demais recebem `409 Conflict`.
 - **Frontend:** testes de componente (Vitest) para o formulário de agendamento (soma de duração/preço, desabilitar horários indisponíveis) e para os guards de rota por role.
 - **E2E (Playwright):** cadastro → login → agendamento → cancelamento; e login admin → criar serviço → configurar horário → ver na agenda.

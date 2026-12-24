@@ -49,7 +49,7 @@ async def load_shop_settings(db: AsyncSession) -> BarbershopSettings:
         id=1,
         name="Barbearia",
         timezone=get_settings().barbershop_timezone,
-        booking_window_days=2,
+        booking_window_days=6,
         min_cancellation_notice_minutes=60,
         no_show_grace_minutes=30,
         slot_granularity_minutes=30,

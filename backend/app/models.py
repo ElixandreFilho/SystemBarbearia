@@ -99,7 +99,7 @@ class BarbershopSettings(Base):
     name: Mapped[str] = mapped_column(String(160), default="Barbearia")
     timezone: Mapped[str] = mapped_column(String(64), default="America/Fortaleza")
     capacity: Mapped[int] = mapped_column(Integer, default=1)
-    booking_window_days: Mapped[int] = mapped_column(Integer, default=2)
+    booking_window_days: Mapped[int] = mapped_column(Integer, default=6)
     min_cancellation_notice_minutes: Mapped[int] = mapped_column(Integer, default=60)
     no_show_grace_minutes: Mapped[int] = mapped_column(Integer, default=30)
     slot_granularity_minutes: Mapped[int] = mapped_column(Integer, default=30)
