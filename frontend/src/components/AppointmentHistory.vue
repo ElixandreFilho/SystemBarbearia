@@ -13,10 +13,12 @@ import {
 import { rangeOf, rangeQuery, type Period } from "../utils/period";
 import PeriodPicker from "./PeriodPicker.vue";
 import UserAvatar from "./UserAvatar.vue";
+import WhatsAppLink from "./WhatsAppLink.vue";
 
 export interface HistoryCustomer {
   customer_id: string;
   customer_name: string;
+  customer_phone: string | null;
   customer_avatar_id: string | null;
   customer_completed_count: number;
 }
@@ -200,7 +202,13 @@ const empty = computed(
             :action="`Ver perfil de ${person.customer_name}`"
             @click="emit('openCustomer', person)"
           />
-          <strong>{{ person.customer_name }}</strong>
+          <div class="history-main">
+            <strong>{{ person.customer_name }}</strong>
+            <WhatsAppLink
+              :phone="person.customer_phone"
+              :name="person.customer_name"
+            />
+          </div>
           <span
             class="history-count"
             :class="{ 'history-count--none': !person.customer_completed_count }"
@@ -230,6 +238,10 @@ const empty = computed(
               }}</span
             >
             <span>{{ item.service_names.join(" · ") }}</span>
+            <WhatsAppLink
+              :phone="item.customer_phone"
+              :name="item.customer_name"
+            />
           </div>
           <div class="history-meta">
             <strong

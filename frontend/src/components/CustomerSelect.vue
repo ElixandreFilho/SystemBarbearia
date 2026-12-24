@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 import { apiRequest } from "../services/api";
 import { useAuthStore } from "../stores/auth";
+import { formatPhone } from "../utils/phone";
 
 interface CustomerOption {
   id: string;
@@ -85,7 +86,7 @@ onBeforeUnmount(() => clearTimeout(timer));
     <template #item="{ props: itemProps, item }">
       <v-list-item
         v-bind="itemProps"
-        :subtitle="item.raw.phone || item.raw.email || undefined"
+        :subtitle="formatPhone(item.raw.phone) || item.raw.email || undefined"
       />
     </template>
   </v-autocomplete>

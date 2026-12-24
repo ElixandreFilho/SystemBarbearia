@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 
 import { ApiError } from "../services/api";
 import { useAuthStore } from "../stores/auth";
+import { formatPhone } from "../utils/phone";
 import AuthCard from "../components/AuthCard.vue";
 import DraftNote from "../components/DraftNote.vue";
 import PasswordField from "../components/PasswordField.vue";
@@ -11,15 +12,16 @@ import PasswordField from "../components/PasswordField.vue";
 const router = useRouter();
 const auth = useAuthStore();
 const fullName = ref("");
-const email = ref("");
 const phone = ref("");
+const username = ref("");
+const email = ref("");
 const password = ref("");
 const errorMessage = ref("");
 const loading = ref(false);
 
 async function submit() {
-  if (!email.value.trim() && !phone.value.trim()) {
-    errorMessage.value = "Informe e-mail ou telefone para entrar depois.";
+  if (!phone.value.trim()) {
+    errorMessage.value = "Informe seu telefone com DDD.";
     return;
   }
   loading.value = true;
@@ -27,8 +29,9 @@ async function submit() {
   try {
     await auth.register({
       full_name: fullName.value,
+      phone: phone.value,
+      username: username.value.trim() || undefined,
       email: email.value || undefined,
-      phone: phone.value || undefined,
       password: password.value,
     });
     await router.push(auth.homePath);
@@ -62,21 +65,37 @@ async function submit() {
         required
       />
       <v-text-field
-        v-model="email"
-        label="E-mail"
-        prepend-inner-icon="mdi-email-outline"
-        variant="outlined"
-        type="email"
-        autocomplete="email"
-        hide-details="auto"
-      />
-      <v-text-field
         v-model="phone"
-        label="Telefone"
+        label="Telefone com DDD"
         prepend-inner-icon="mdi-phone-outline"
         variant="outlined"
         type="tel"
         autocomplete="tel"
+        placeholder="(85) 99999-0000"
+        maxlength="30"
+        hide-details="auto"
+        required
+        @blur="phone = formatPhone(phone)"
+      />
+      <v-text-field
+        v-model="username"
+        label="Nome de usuário (opcional)"
+        prepend-inner-icon="mdi-at"
+        variant="outlined"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        maxlength="30"
+        hint="Serve para entrar, como joao.silva"
+        persistent-hint
+      />
+      <v-text-field
+        v-model="email"
+        label="E-mail (opcional)"
+        prepend-inner-icon="mdi-email-outline"
+        variant="outlined"
+        type="email"
+        autocomplete="email"
         hide-details="auto"
       />
       <PasswordField

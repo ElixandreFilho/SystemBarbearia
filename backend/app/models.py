@@ -22,13 +22,18 @@ class User(Base):
         CheckConstraint("email IS NOT NULL OR phone IS NOT NULL", name="ck_users_contact"),
         UniqueConstraint("email", name="users_email_key"),
         UniqueConstraint("phone", name="users_phone_key"),
+        UniqueConstraint("username", name="users_username_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str | None] = mapped_column(String(320), index=True)
     phone: Mapped[str | None] = mapped_column(String(30), index=True)
+    # Opcional, em minúsculas; serve para entrar no lugar do telefone ou do e-mail.
+    username: Mapped[str | None] = mapped_column(String(30))
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Preenchido enquanto a senha for provisória: ela só permite criar a senha definitiva.
+    temporary_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     role: Mapped[UserRole] = mapped_column(Enum(UserRole, name="user_role"), default=UserRole.CUSTOMER)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

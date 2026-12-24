@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, time
 from typing import Annotated
 from uuid import UUID
@@ -5,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from app.accounts import normalize_phone
 from app.models import UserRole
 
 
@@ -26,8 +28,30 @@ def collapse_spaces(value: object) -> object:
 
 Email = Annotated[str, Field(max_length=320, pattern=r"^[^@\s<>\"]+@[^@\s<>\"]+\.[^@\s<>\"]+$")]
 OptionalEmail = Annotated[Email | None, BeforeValidator(blank_to_none)]
-OptionalPhone = Annotated[Annotated[str, Field(max_length=30)] | None, BeforeValidator(blank_to_none)]
+
+
+def validate_phone(value: str) -> str:
+    phone = normalize_phone(value)
+    if not re.fullmatch(r"[1-9][1-9](9\d{8}|[2-5]\d{7})", phone):
+        raise ValueError("informe o telefone com DDD, por exemplo (85) 99999-0000")
+    return phone
+
+
+def validate_username(value: str) -> str:
+    username = value.lower()
+    if not re.fullmatch(r"[a-z][a-z0-9._-]{2,29}", username):
+        raise ValueError(
+            "o nome de usuário deve ter de 3 a 30 caracteres, começar com letra e não ter espaços nem acentos"
+        )
+    return username
+
+
+Phone = Annotated[str, Field(max_length=30), AfterValidator(validate_phone)]
+OptionalPhone = Annotated[Phone | None, BeforeValidator(blank_to_none)]
+RequiredPhone = Annotated[Phone, BeforeValidator(blank_to_none)]
+OptionalUsername = Annotated[Annotated[str, AfterValidator(validate_username)] | None, BeforeValidator(blank_to_none)]
 NULLABLE_PATCH_FIELDS = {
+    "username",
     "email",
     "phone",
     "description",
@@ -53,15 +77,10 @@ class PatchModel(BaseModel):
 
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
+    phone: RequiredPhone
+    username: OptionalUsername = None
     email: OptionalEmail = None
-    phone: OptionalPhone = None
     password: str = Field(min_length=8, max_length=128)
-
-    @model_validator(mode="after")
-    def require_contact(self) -> "RegisterRequest":
-        if not self.email and not self.phone:
-            raise ValueError("informe e-mail ou telefone")
-        return self
 
 
 class LoginRequest(BaseModel):
@@ -76,6 +95,7 @@ class UserResponse(BaseModel):
     full_name: str
     email: str | None
     phone: str | None
+    username: str | None = None
     role: UserRole
     is_active: bool
     avatar_id: UUID | None = None
@@ -87,8 +107,15 @@ class AuthResponse(BaseModel):
     user: UserResponse
 
 
+class PasswordChangeRequired(BaseModel):
+    """A senha provisória confere, mas a sessão só abre depois de criar a definitiva."""
+
+    password_change_token: str
+
+
 class UpdateProfileRequest(PatchModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    username: OptionalUsername = None
     email: OptionalEmail = None
     phone: OptionalPhone = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
@@ -325,6 +352,7 @@ class AppointmentResponse(BaseModel):
 
 class AdminAppointmentResponse(AppointmentResponse):
     customer_name: str
+    customer_phone: str | None = None
     customer_avatar_id: UUID | None = None
     customer_completed_count: int = 0
     service_names: list[str]
@@ -334,6 +362,7 @@ class AdminAppointmentResponse(AppointmentResponse):
 class CustomerSummaryResponse(BaseModel):
     customer_id: UUID
     customer_name: str
+    customer_phone: str | None
     customer_avatar_id: UUID | None
     customer_completed_count: int
 
@@ -371,20 +400,25 @@ class CancelAppointmentRequest(BaseModel):
 
 class CustomerCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
+    phone: RequiredPhone
+    username: OptionalUsername = None
     email: OptionalEmail = None
-    phone: OptionalPhone = None
-    password: str = Field(min_length=8, max_length=128)
 
-    @model_validator(mode="after")
-    def require_contact(self) -> "CustomerCreate":
-        if not self.email and not self.phone:
-            raise ValueError("informe e-mail ou telefone")
-        return self
+
+class TemporaryPasswordResponse(BaseModel):
+    """A senha aparece só nesta resposta: o banco guarda apenas o hash."""
+
+    temporary_password: str
+    expires_at: datetime
+
+
+class CustomerCreatedResponse(TemporaryPasswordResponse):
+    customer: UserResponse
 
 
 class CustomerUpdate(PatchModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    username: OptionalUsername = None
     email: OptionalEmail = None
     phone: OptionalPhone = None
-    password: str | None = Field(default=None, min_length=8, max_length=128)
     is_active: bool | None = None

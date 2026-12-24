@@ -3,6 +3,7 @@ import asyncio
 
 from sqlalchemy import select
 
+from app.accounts import normalize_phone
 from app.db import session_factory
 from app.models import User, UserRole
 from app.security import hash_password
@@ -19,21 +20,23 @@ def parse_args() -> argparse.Namespace:
 
 async def main() -> None:
     args = parse_args()
+    phone = normalize_phone(args.phone) if args.phone else None
     async with session_factory() as db:
         admin = await db.scalar(select(User).where(User.email == args.email.strip().lower()))
         if admin is None:
             admin = User(
                 full_name=args.name.strip(),
                 email=args.email.strip().lower(),
-                phone=args.phone,
+                phone=phone,
                 password_hash=hash_password(args.password),
                 role=UserRole.ADMIN,
             )
             db.add(admin)
         else:
             admin.full_name = args.name.strip()
-            admin.phone = args.phone
+            admin.phone = phone
             admin.password_hash = hash_password(args.password)
+            admin.temporary_password_expires_at = None
             admin.role = UserRole.ADMIN
             admin.is_active = True
         await db.commit()

@@ -80,7 +80,7 @@ def test_shop_name_is_public_and_changes_for_everyone(api):
     assert api.client.patch("/api/v1/admin/settings", json={"name": "    "}, headers=admin).status_code == 422
     # Também nos e-mails, com o nome escapado.
     api.client.post(
-        "/api/v1/auth/register", json={"full_name": "Davi", "email": "davi@example.com", "password": "Senha-1234"}
+        "/api/v1/auth/register", json={"full_name": "Davi", "phone": "85988887777", "email": "davi@example.com", "password": "Senha-1234"}
     )
     assert "Navalha &amp; Cia" in api.email_html[-1]
 

@@ -154,6 +154,7 @@ async def admin_responses(db: DbSession, appointments: Sequence[Appointment]) ->
         AdminAppointmentResponse(
             **base.model_dump(),
             customer_name=customers[item.customer_id].full_name if item.customer_id in customers else "Cliente removido",
+            customer_phone=customers[item.customer_id].phone if item.customer_id in customers else None,
             customer_avatar_id=customers[item.customer_id].avatar_id if item.customer_id in customers else None,
             customer_completed_count=completed.get(item.customer_id, 0),
             service_names=names.get(item.id, []),

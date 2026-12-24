@@ -17,10 +17,13 @@ import { useAutoDismiss } from "../composables/useAutoDismiss";
 import AdminDashboard from "../components/AdminDashboard.vue";
 import AppToast from "../components/AppToast.vue";
 import CustomerSelect from "../components/CustomerSelect.vue";
-import PasswordField from "../components/PasswordField.vue";
 import PersonDialog, { type Person } from "../components/PersonDialog.vue";
 import ProfileForm from "../components/ProfileForm.vue";
+import TemporaryPasswordDialog, {
+  type TemporaryAccess,
+} from "../components/TemporaryPasswordDialog.vue";
 import UserAvatar from "../components/UserAvatar.vue";
+import WhatsAppLink from "../components/WhatsAppLink.vue";
 import {
   addDays,
   errorText,
@@ -31,6 +34,8 @@ import {
   parseDate,
   statusLabel,
 } from "../utils/format";
+import { cancellationMessage, reminderMessage } from "../utils/messages";
+import { formatPhone, whatsappUrl } from "../utils/phone";
 
 interface Service {
   id: string;
@@ -70,6 +75,7 @@ interface Customer {
   full_name: string;
   email: string | null;
   phone: string | null;
+  username: string | null;
   is_active: boolean;
   avatar_id: string | null;
 }
@@ -78,6 +84,7 @@ interface AdminAppointment {
   id: string;
   customer_id: string;
   customer_name: string;
+  customer_phone: string | null;
   customer_avatar_id: string | null;
   service_names: string[];
   service_ids: string[];
@@ -184,17 +191,20 @@ const savingSettings = ref(false);
 const savingCustomer = ref(false);
 const customerSearch = ref("");
 const CUSTOMERS_PAGE = 50;
+const generatingPassword = ref(false);
 const loadingCustomers = ref(false);
 const hasMoreCustomers = ref(false);
 const customerPanelRef = ref<HTMLElement | null>(null);
 const servicePanelRef = ref<HTMLElement | null>(null);
+const customerFormKey = ref(0);
 const customerForm = ref({
   id: "",
   full_name: "",
-  email: "",
   phone: "",
-  password: "",
+  username: "",
+  email: "",
 });
+const temporaryAccess = ref<TemporaryAccess | null>(null);
 const savingException = ref(false);
 const exceptionMode = ref<"day" | "slot">("day");
 const specialDateForm = ref({
@@ -738,12 +748,14 @@ function editService(service: Service) {
 }
 
 function resetCustomerForm() {
+  // Remonta os campos para não sobrar aviso de "obrigatório" no formulário limpo.
+  customerFormKey.value += 1;
   customerForm.value = {
     id: "",
     full_name: "",
-    email: "",
     phone: "",
-    password: "",
+    username: "",
+    email: "",
   };
 }
 
@@ -751,9 +763,9 @@ function editCustomer(customer: Customer) {
   customerForm.value = {
     id: customer.id,
     full_name: customer.full_name,
+    phone: formatPhone(customer.phone),
+    username: customer.username ?? "",
     email: customer.email ?? "",
-    phone: customer.phone ?? "",
-    password: "",
   };
   void scrollToPanel(() => customerPanelRef.value);
 }
@@ -800,47 +812,78 @@ async function saveCustomer() {
     errorMessage.value = "Informe o nome completo do cliente.";
     return;
   }
-  if (!customerForm.value.id && customerForm.value.password.length < 8) {
-    errorMessage.value =
-      "A senha temporária precisa ter pelo menos 8 caracteres.";
-    return;
-  }
-  if (customerForm.value.password && customerForm.value.password.length < 8) {
-    errorMessage.value = "A nova senha precisa ter pelo menos 8 caracteres.";
+  if (!customerForm.value.phone.trim()) {
+    errorMessage.value = "Informe o telefone do cliente com DDD.";
     return;
   }
   savingCustomer.value = true;
   try {
     const payload: Record<string, string | null> = {
       full_name: customerForm.value.full_name.trim(),
+      phone: customerForm.value.phone.trim(),
+      username: customerForm.value.username.trim() || null,
       email: customerForm.value.email.trim() || null,
-      phone: customerForm.value.phone.trim() || null,
     };
-    if (customerForm.value.password)
-      payload.password = customerForm.value.password;
-    const saved = await apiRequest<Customer>(
-      customerForm.value.id
-        ? `/admin/customers/${customerForm.value.id}`
-        : "/admin/customers",
-      {
-        method: customerForm.value.id ? "PATCH" : "POST",
-        body: JSON.stringify(payload),
-      },
-      token(),
-    );
-    customers.value = customerForm.value.id
-      ? customers.value.map((customer) =>
-          customer.id === saved.id ? saved : customer,
-        )
-      : [saved, ...customers.value];
-    successMessage.value = customerForm.value.id
-      ? "Cliente atualizado."
-      : "Cliente cadastrado.";
+    const body = JSON.stringify(payload);
+    if (customerForm.value.id) {
+      const saved = await apiRequest<Customer>(
+        `/admin/customers/${customerForm.value.id}`,
+        { method: "PATCH", body },
+        token(),
+      );
+      customers.value = customers.value.map((customer) =>
+        customer.id === saved.id ? saved : customer,
+      );
+      successMessage.value = "Cliente atualizado.";
+    } else {
+      const created = await apiRequest<{
+        customer: Customer;
+        temporary_password: string;
+      }>("/admin/customers", { method: "POST", body }, token());
+      customers.value = [created.customer, ...customers.value];
+      showTemporaryPassword(created.customer, created.temporary_password);
+    }
     resetCustomerForm();
   } catch (error) {
     errorMessage.value = errorText(error, "Não foi possível salvar o cliente.");
   } finally {
     savingCustomer.value = false;
+  }
+}
+
+function showTemporaryPassword(
+  { full_name, phone }: Pick<Customer, "full_name" | "phone">,
+  password: string,
+) {
+  temporaryAccess.value = { full_name, phone, password };
+}
+
+async function generatePassword(id: string) {
+  const customer = customers.value.find((item) => item.id === id);
+  if (!customer) return;
+  if (
+    !window.confirm(
+      `Gerar uma nova senha para ${customer.full_name}? A senha atual deixa de funcionar.`,
+    )
+  )
+    return;
+  generatingPassword.value = true;
+  try {
+    const { temporary_password } = await apiRequest<{
+      temporary_password: string;
+    }>(
+      `/admin/customers/${id}/temporary-password`,
+      { method: "POST" },
+      token(),
+    );
+    showTemporaryPassword(customer, temporary_password);
+  } catch (error) {
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível gerar a nova senha.",
+    );
+  } finally {
+    generatingPassword.value = false;
   }
 }
 
@@ -1728,6 +1771,18 @@ async function showAppointmentCustomer(
   }
 }
 
+/** Lembrete ou aviso de cancelamento. Não há link para o que já passou nem sem telefone completo. */
+function appointmentWhatsapp(appointment: AdminAppointment) {
+  const cancelled = appointment.status === "CANCELLED";
+  if (appointment.date < formatDate(new Date())) return undefined;
+  if (!cancelled && !isActive(appointment)) return undefined;
+  const message = cancelled ? cancellationMessage : reminderMessage;
+  return whatsappUrl(
+    appointment.customer_phone,
+    message(appointment, shop.name),
+  );
+}
+
 async function logout() {
   await auth.logout();
   await router.push("/login");
@@ -2229,6 +2284,12 @@ onMounted(async () => {
                           @click="
                             completeAppointment(appointment)
                           " /><v-list-item
+                          v-if="appointmentWhatsapp(appointment)"
+                          prepend-icon="mdi-whatsapp"
+                          title="Lembrar pelo WhatsApp"
+                          :href="appointmentWhatsapp(appointment)"
+                          target="_blank"
+                          rel="noopener noreferrer" /><v-list-item
                           v-if="appointment.possible_no_show"
                           prepend-icon="mdi-account-off-outline"
                           title="Não compareceu"
@@ -2253,6 +2314,14 @@ onMounted(async () => {
                         />
                       </template>
                       <v-list density="compact">
+                        <v-list-item
+                          v-if="appointmentWhatsapp(appointment)"
+                          prepend-icon="mdi-whatsapp"
+                          title="Avisar pelo WhatsApp"
+                          :href="appointmentWhatsapp(appointment)"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
                         <v-list-item
                           prepend-icon="mdi-delete-outline"
                           title="Excluir da lista"
@@ -2654,7 +2723,7 @@ onMounted(async () => {
               </header>
               <v-text-field
                 v-model="customerSearch"
-                label="Buscar por nome, e-mail ou telefone"
+                label="Buscar por nome, telefone ou usuário"
                 prepend-inner-icon="mdi-magnify"
                 variant="outlined"
                 density="compact"
@@ -2684,11 +2753,20 @@ onMounted(async () => {
                   />
                   <div class="list-card-main">
                     <strong>{{ customer.full_name }}</strong>
-                    <span>{{
-                      [customer.email, customer.phone]
+                    <span v-if="customer.username || customer.email">{{
+                      [
+                        customer.username && `@${customer.username}`,
+                        customer.email,
+                      ]
                         .filter(Boolean)
-                        .join(" · ") || "Sem contato cadastrado"
+                        .join(" · ")
                     }}</span>
+                    <WhatsAppLink
+                      v-if="customer.phone"
+                      :phone="customer.phone"
+                      :name="customer.full_name"
+                    />
+                    <span v-else>Sem telefone cadastrado</span>
                   </div>
                   <div class="list-card-meta">
                     <span
@@ -2728,6 +2806,11 @@ onMounted(async () => {
                       </template>
                       <v-list>
                         <v-list-item
+                          prepend-icon="mdi-key-outline"
+                          title="Gerar nova senha"
+                          @click="generatePassword(customer.id)"
+                        />
+                        <v-list-item
                           prepend-icon="mdi-cancel"
                           title="Desativar"
                           @click="deactivateCustomer(customer)"
@@ -2766,7 +2849,7 @@ onMounted(async () => {
                   <p>Dados de contato e acesso</p>
                 </div>
               </header>
-              <div class="panel-fields">
+              <div :key="customerFormKey" class="panel-fields">
                 <v-text-field
                   v-model="customerForm.full_name"
                   label="Nome completo"
@@ -2774,33 +2857,43 @@ onMounted(async () => {
                   :rules="[requiredRule]"
                 />
                 <v-text-field
-                  v-model="customerForm.email"
-                  label="E-mail"
-                  type="email"
+                  v-model="customerForm.phone"
+                  label="Telefone com DDD"
+                  placeholder="(85) 99999-0000"
+                  type="tel"
+                  maxlength="30"
+                  variant="outlined"
+                  :rules="[requiredRule]"
+                  @blur="customerForm.phone = formatPhone(customerForm.phone)"
+                />
+                <v-text-field
+                  v-model="customerForm.username"
+                  label="Nome de usuário (opcional)"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  maxlength="30"
                   variant="outlined"
                 />
                 <v-text-field
-                  v-model="customerForm.phone"
-                  label="Telefone"
-                  type="tel"
+                  v-model="customerForm.email"
+                  label="E-mail (opcional)"
+                  type="email"
                   variant="outlined"
                 />
-                <PasswordField
-                  v-model="customerForm.password"
-                  autocomplete="new-password"
-                  :label="
-                    customerForm.id
-                      ? 'Nova senha (opcional)'
-                      : 'Senha temporária'
-                  "
-                  variant="outlined"
-                  :hint="
-                    customerForm.id
-                      ? 'Deixe em branco para manter a senha atual.'
-                      : 'Mínimo de 8 caracteres.'
-                  "
-                  persistent-hint
-                />
+                <p v-if="!customerForm.id" class="panel-hint">
+                  Ao cadastrar, o sistema gera uma senha provisória para você
+                  enviar pelo WhatsApp.
+                </p>
+                <v-btn
+                  v-else
+                  class="secondary-button"
+                  block
+                  prepend-icon="mdi-key-outline"
+                  :loading="generatingPassword"
+                  @click="generatePassword(customerForm.id)"
+                  >Gerar nova senha</v-btn
+                >
                 <v-btn
                   class="save-button"
                   block
@@ -3332,7 +3425,12 @@ onMounted(async () => {
               />
               <div>
                 <h3>{{ appointmentDialog.customer_name }}</h3>
-                <span>Cliente da barbearia</span>
+                <WhatsAppLink
+                  v-if="appointmentDialog.customer_phone"
+                  :phone="appointmentDialog.customer_phone"
+                  :name="appointmentDialog.customer_name"
+                />
+                <span v-else>Sem telefone cadastrado</span>
               </div>
             </div>
             <div class="appointment-detail-grid">
@@ -3366,6 +3464,20 @@ onMounted(async () => {
             <p v-if="appointmentDialog.notes" class="detail-notes">
               <small>Observações</small>{{ appointmentDialog.notes }}
             </p>
+            <v-btn
+              v-if="appointmentWhatsapp(appointmentDialog)"
+              class="secondary-button detail-whatsapp"
+              block
+              prepend-icon="mdi-whatsapp"
+              :href="appointmentWhatsapp(appointmentDialog)"
+              target="_blank"
+              rel="noopener noreferrer"
+              >{{
+                appointmentDialog.status === "CANCELLED"
+                  ? "Avisar cancelamento"
+                  : "Enviar lembrete"
+              }}</v-btn
+            >
           </v-card-text>
           <v-card-actions
             v-if="appointmentDialogEditMode"
@@ -3558,7 +3670,7 @@ onMounted(async () => {
           <v-card-text>
             <v-text-field
               v-model="customerSearch"
-              label="Buscar por nome, e-mail ou telefone"
+              label="Buscar por nome, telefone ou usuário"
               prepend-inner-icon="mdi-magnify"
               variant="outlined"
               density="compact"
@@ -3578,9 +3690,13 @@ onMounted(async () => {
                 @click="personPreview = customer"
               />
               <div>
-                <strong>{{ customer.full_name }}</strong><small>{{
-                  customer.email || customer.phone || "Sem contato cadastrado"
-                }}</small>
+                <strong>{{ customer.full_name }}</strong>
+                <WhatsAppLink
+                  v-if="customer.phone"
+                  :phone="customer.phone"
+                  :name="customer.full_name"
+                />
+                <small v-else>Sem telefone cadastrado</small>
               </div>
               <v-btn
                 class="secondary-button"
@@ -3627,6 +3743,10 @@ onMounted(async () => {
         </v-card>
       </v-bottom-sheet>
       <PersonDialog :person="personPreview" @close="personPreview = null" />
+      <TemporaryPasswordDialog
+        :access="temporaryAccess"
+        @close="temporaryAccess = null"
+      />
     </v-container>
   </main>
 </template>
@@ -4686,6 +4806,15 @@ onMounted(async () => {
 
 .calendar-add:focus-visible {
   opacity: 1;
+}
+
+.panel-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+.detail-whatsapp {
+  margin-top: 14px;
 }
 
 .day-strip {

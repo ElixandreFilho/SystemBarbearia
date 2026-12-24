@@ -15,6 +15,7 @@ const FIELD_LABELS: Record<string, string> = {
   full_name: 'nome',
   email: 'e-mail',
   phone: 'telefone',
+  username: 'nome de usuário',
   password: 'senha (mínimo de 8 caracteres)',
   name: 'nome',
   price_cents: 'preço',

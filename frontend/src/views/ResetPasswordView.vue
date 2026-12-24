@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 import { ApiError, apiRequest } from "../services/api";
+import { useAuthStore } from "../stores/auth";
 import AuthCard from "../components/AuthCard.vue";
 import PasswordField from "../components/PasswordField.vue";
 
 const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+/** Presente quando a pessoa acabou de entrar com uma senha provisória. */
+const { changeToken = "", identifier = "" } = history.state as {
+  changeToken?: string;
+  identifier?: string;
+};
 const password = ref("");
 const confirmation = ref("");
 const errorMessage = ref("");
 const loading = ref(false);
 const done = ref(false);
-const token = computed(() => String(route.query.token ?? ""));
+const token = computed(() => String(route.query.token ?? changeToken));
 
 async function submit() {
   errorMessage.value = "";
@@ -35,6 +43,12 @@ async function submit() {
       body: JSON.stringify({ token: token.value, password: password.value }),
     });
     done.value = true;
+    if (!changeToken) return;
+    // A senha já foi salva: se a entrada falhar, sobra o aviso com o link para o login.
+    await auth
+      .login({ identifier, password: password.value })
+      .then(() => router.replace(auth.homePath))
+      .catch(() => undefined);
   } catch (error) {
     errorMessage.value =
       error instanceof ApiError
@@ -48,8 +62,12 @@ async function submit() {
 
 <template>
   <AuthCard
-    title="Nova senha"
-    subtitle="Escolha uma senha segura para sua conta"
+    :title="changeToken ? 'Crie sua senha' : 'Nova senha'"
+    :subtitle="
+      changeToken
+        ? 'A senha provisória só serve para este acesso'
+        : 'Escolha uma senha segura para sua conta'
+    "
     icon="mdi-lock-check-outline"
     :error="errorMessage"
     :success="done ? 'Senha alterada. Entre com a nova senha.' : ''"

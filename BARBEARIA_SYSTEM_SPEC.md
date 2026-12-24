@@ -54,11 +54,11 @@ O núcleo do produto é o motor de disponibilidade: transformar duração de ser
 ## 2. Requisitos funcionais
 
 ### RF — Autenticação (ambos os perfis)
-- RF01: Cadastro de cliente com nome + (e-mail e/ou telefone) + senha.
-- RF02: Login por e-mail ou telefone + senha.
+- RF01: Cadastro de cliente com nome + telefone com DDD + senha; e-mail e nome de usuário são opcionais.
+- RF02: Login por nome de usuário, telefone ou e-mail (mesmo campo) + senha.
 - RF03: Logout com revogação de sessão.
-- RF04: Recuperação de senha por e-mail (token com expiração).
-- RF05: Edição dos próprios dados (nome, e-mail, telefone, senha).
+- RF04: Recuperação de senha por e-mail (token com expiração) ou por senha provisória gerada pelo administrador (24 horas, uso único); a senha atual nunca é exibida.
+- RF05: Edição dos próprios dados (nome, nome de usuário, e-mail, telefone, senha).
 
 ### RF — Admin
 - RF10: Login administrativo (mesma tabela de usuários, role `ADMIN`).
@@ -273,7 +273,7 @@ frontend/
 
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| **User** | id (UUID, PK), full_name, email (nullable, unique), phone (nullable, unique), password_hash, role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
+| **User** | id (UUID, PK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
 | **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
 | **Service** | id, name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
 | **BusinessHours** | id, weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
@@ -409,6 +409,8 @@ Login → Dashboard (resumo do dia) → Agenda (visão dia/semana) → clique em
 - **Refresh token:** string opaca aleatória (não JWT), hash armazenado em `RefreshToken`, TTL 30 dias, entregue como cookie `httpOnly; Secure; SameSite=Strict; Domain=api.dominio.com; Path=/api/v1/auth`.
 - **Rotação:** cada `refresh` invalida o token anterior e emite um novo (`replaced_by_id`). Reuso de um refresh já trocado é tratado como possível roubo de token → revoga todas as sessões do usuário e registra em `AuditLog`.
 - **Logout:** revoga o refresh token atual (`revoked_at`).
+- **Senha provisória:** gerada pelo administrador (`POST /admin/customers/{id}/temporary-password` ou ao cadastrar o cliente), exibida uma única vez, só o hash é salvo. Vale 24 horas; ao entrar com ela, o cliente não recebe sessão, apenas um token para criar a própria senha. Gerar outra invalida a anterior.
+- **WhatsApp:** os botões abrem a conversa (`wa.me`) com a mensagem pronta; quem envia é o barbeiro, sem integração nem custo.
 - **Reset de senha:** token de uso único, hash salvo, TTL 30 minutos, enviado por Resend; nunca revela se o e-mail/telefone existe (mensagem genérica de sucesso sempre).
 - **Brute force:** contador `failed_login_attempts` + `locked_until` progressivo no `User`, mais rate limiting por IP no endpoint de login (ex.: 10 tentativas/15min via `slowapi` ou regra de Cloudflare).
 - **CORS:** `allow_origins` restrito ao domínio do frontend; nunca `*` com `allow_credentials=True`.

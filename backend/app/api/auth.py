@@ -3,11 +3,18 @@ from html import escape
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app import rate_limit
+from app.accounts import (
+    TEMPORARY_PASSWORD_ATTEMPTS,
+    find_by_identifier,
+    find_conflict,
+    normalize_email,
+    temporary_password_expired,
+)
 from app.audit import record_audit
 from app.config import get_settings
 from app.dependencies import DbSession, get_current_user
@@ -17,6 +24,7 @@ from app.schedule.booking import load_shop_settings
 from app.schemas import (
     AuthResponse,
     LoginRequest,
+    PasswordChangeRequired,
     PasswordResetConfirm,
     PasswordResetRequest,
     RegisterRequest,
@@ -36,10 +44,6 @@ ACCOUNT_LOCK_THRESHOLD = 50
 ACCOUNT_LOCK_DURATION = timedelta(minutes=15)
 # Verificado quando a conta não existe, para que o tempo de resposta não a revele.
 DUMMY_PASSWORD_HASH = hash_password(create_opaque_token())
-
-
-def normalize_email(email: str | None) -> str | None:
-    return email.strip().lower() if email else None
 
 
 def set_refresh_cookie(response: Response, token: str) -> None:
@@ -79,19 +83,22 @@ async def register(
 ) -> AuthResponse:
     rate_limit.register_by_ip.acquire(rate_limit.client_ip(request))
     email = normalize_email(payload.email)
-    phone = payload.phone
-    conditions = []
-    if email:
-        conditions.append(func.lower(User.email) == email)
-    if phone:
-        conditions.append(User.phone == phone)
-    if await db.scalar(select(User.id).where(or_(*conditions)).limit(1)):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="não foi possível criar a conta")
+    # O nome de usuário pode ser trocado na hora; telefone e e-mail alheios não são confirmados a estranhos.
+    taken = HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="não foi possível criar a conta; se você já tem cadastro, entre ou peça uma nova senha à barbearia",
+    )
+    conflict = await find_conflict(db, username=payload.username, email=email, phone=payload.phone)
+    if conflict == "nome de usuário":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="este nome de usuário já está em uso")
+    if conflict:
+        raise taken
     password_hash = await run_in_threadpool(hash_password, payload.password)
     user = User(
         full_name=payload.full_name.strip(),
         email=email,
-        phone=phone,
+        phone=payload.phone,
+        username=payload.username,
         password_hash=password_hash,
         role=UserRole.CUSTOMER,
     )
@@ -102,7 +109,7 @@ async def register(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="não foi possível criar a conta") from exc
+        raise taken from exc
     if user.email:
         shop_name = (await load_shop_settings(db)).name
         background.add_task(
@@ -116,17 +123,17 @@ async def register(
     return auth_response(user)
 
 
-@router.post("/login", response_model=AuthResponse)
-async def login(payload: LoginRequest, request: Request, response: Response, db: DbSession) -> AuthResponse:
+@router.post("/login", response_model=AuthResponse | PasswordChangeRequired)
+async def login(
+    payload: LoginRequest, request: Request, response: Response, db: DbSession
+) -> AuthResponse | PasswordChangeRequired:
     identifier = payload.identifier.strip()
     ip = rate_limit.client_ip(request)
     account_key = f"{ip}|{identifier.lower()}"
     rate_limit.login_by_ip.acquire(ip)
     rate_limit.login_by_account.acquire(account_key)
 
-    user = await db.scalar(
-        select(User).where(or_(func.lower(User.email) == identifier.lower(), User.phone == identifier)).limit(1)
-    )
+    user = await find_by_identifier(db, identifier)
     password_ok = await run_in_threadpool(
         verify_password, payload.password, user.password_hash if user else DUMMY_PASSWORD_HASH
     )
@@ -135,6 +142,9 @@ async def login(payload: LoginRequest, request: Request, response: Response, db:
     if user is None or not user.is_active or locked or not password_ok:
         if user is not None and not locked and not password_ok:
             user.failed_login_attempts += 1
+            temporary = user.temporary_password_expires_at is not None
+            if temporary and user.failed_login_attempts >= TEMPORARY_PASSWORD_ATTEMPTS:
+                user.temporary_password_expires_at = min(now, user.temporary_password_expires_at)
             if user.failed_login_attempts >= ACCOUNT_LOCK_THRESHOLD:
                 user.failed_login_attempts = 0
                 user.locked_until = now + ACCOUNT_LOCK_DURATION
@@ -144,8 +154,17 @@ async def login(payload: LoginRequest, request: Request, response: Response, db:
 
     rate_limit.login_by_ip.refund(ip)
     rate_limit.login_by_account.reset(account_key)
+    if temporary_password_expired(user):
+        # Só quem digitou a senha certa chega aqui: dizer o motivo não revela a conta a estranhos.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="esta senha provisória venceu; peça outra à barbearia"
+        )
     user.failed_login_attempts = 0
     user.locked_until = None
+    if user.temporary_password_expires_at is not None:
+        token = await create_reset_token(db, user, now)
+        await db.commit()
+        return PasswordChangeRequired(password_change_token=token)
     raw_refresh = await persist_refresh_token(db, user, request)
     await db.commit()
     set_refresh_cookie(response, raw_refresh)
@@ -217,12 +236,16 @@ async def update_me(
     current_password = updates.pop("current_password", None)
     if "email" in updates:
         updates["email"] = normalize_email(updates["email"])
+    if user.role == UserRole.CUSTOMER and "phone" in updates and not updates["phone"]:
+        raise HTTPException(status_code=422, detail="informe seu telefone com DDD")
     if not updates.get("email", user.email) and not updates.get("phone", user.phone):
         raise HTTPException(status_code=422, detail="informe e-mail ou telefone")
 
     changes_password = "password" in updates
-    # E-mail recebe a recuperação de senha e ambos servem de login: trocá-los equivale a trocar a senha.
-    changes_login = any(field in updates and updates[field] != getattr(user, field) for field in ("email", "phone"))
+    # E-mail recebe a recuperação de senha e todos servem de login: trocá-los equivale a trocar a senha.
+    changes_login = any(
+        field in updates and updates[field] != getattr(user, field) for field in ("email", "phone", "username")
+    )
     if changes_password or changes_login:
         key = f"profile|{user.id}"
         rate_limit.login_by_account.acquire(key)
@@ -231,11 +254,22 @@ async def update_me(
         ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="informe sua senha atual corretamente para alterar e-mail, telefone ou senha",
+                detail="informe sua senha atual corretamente para alterar usuário, telefone, e-mail ou senha",
             )
         rate_limit.login_by_account.reset(key)
+    # Só depois da senha, para não servir de consulta a telefones e e-mails alheios.
+    conflict = await find_conflict(
+        db,
+        username=updates.get("username"),
+        email=updates.get("email"),
+        phone=updates.get("phone"),
+        ignore=user.id,
+    )
+    if conflict:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"este {conflict} já está em uso")
     if changes_password:
         updates["password_hash"] = await run_in_threadpool(hash_password, updates.pop("password"))
+        user.temporary_password_expires_at = None
         await revoke_sessions(db, user.id, keep_token_hash=hash_token(refresh_token) if refresh_token else None)
     for field, value in updates.items():
         setattr(user, field, value)
@@ -256,14 +290,7 @@ async def request_password_reset(
     rate_limit.password_reset_by_account.acquire(email)
     user = await db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
     if user and user.email:
-        raw_token = create_opaque_token()
-        now = datetime.now(UTC)
-        await invalidate_reset_tokens(db, user, now)
-        db.add(
-            PasswordResetToken(
-                user_id=user.id, token_hash=hash_token(raw_token), expires_at=now + timedelta(minutes=30)
-            )
-        )
+        raw_token = await create_reset_token(db, user, datetime.now(UTC))
         await db.commit()
         shop_name = (await load_shop_settings(db)).name
         reset_url = f"{get_settings().app_base_url}/reset-password?token={raw_token}"
@@ -276,6 +303,16 @@ async def request_password_reset(
             "O link expira em 30 minutos.</p>",
         )
     return {"message": "se os dados estiverem corretos, você receberá instruções para redefinir a senha"}
+
+
+async def create_reset_token(db: DbSession, user: User, now: datetime) -> str:
+    """Autoriza criar uma nova senha por 30 minutos; os pedidos anteriores deixam de valer."""
+    raw_token = create_opaque_token()
+    await invalidate_reset_tokens(db, user, now)
+    db.add(
+        PasswordResetToken(user_id=user.id, token_hash=hash_token(raw_token), expires_at=now + timedelta(minutes=30))
+    )
+    return raw_token
 
 
 async def invalidate_reset_tokens(db: DbSession, user: User, now: datetime) -> None:
@@ -302,6 +339,7 @@ async def confirm_password_reset(payload: PasswordResetConfirm, request: Request
     if user is None or not user.is_active:
         raise invalid_token
     user.password_hash = await run_in_threadpool(hash_password, payload.password)
+    user.temporary_password_expires_at = None
     user.failed_login_attempts = 0
     user.locked_until = None
     await invalidate_reset_tokens(db, user, now)

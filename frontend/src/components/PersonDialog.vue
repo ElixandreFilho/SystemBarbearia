@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UserAvatar from "./UserAvatar.vue";
+import WhatsAppLink from "./WhatsAppLink.vue";
 
 export interface Person {
   id: string;
@@ -39,9 +40,11 @@ const emit = defineEmits<{ close: [] }>();
         <h2>{{ person.full_name }}</h2>
         <p v-if="person.email === undefined">Carregando contato…</p>
         <template v-else>
-          <a v-if="person.phone" :href="`tel:${person.phone}`"
-            ><v-icon icon="mdi-phone-outline" size="18" />{{ person.phone }}</a
-          >
+          <WhatsAppLink
+            class="person-phone"
+            :phone="person.phone"
+            :name="person.full_name"
+          />
           <a v-if="person.email" :href="`mailto:${person.email}`"
             ><v-icon icon="mdi-email-outline" size="18" />{{ person.email }}</a
           >
@@ -88,6 +91,11 @@ const emit = defineEmits<{ close: [] }>();
   font-size: 1.2rem;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+.person-content .person-phone {
+  color: var(--text-success);
+  font-size: 1rem;
 }
 
 .person-content a {

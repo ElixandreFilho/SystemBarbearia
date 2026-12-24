@@ -5,6 +5,7 @@ import jwt
 import pytest
 from pydantic import ValidationError
 
+from app import rate_limit
 from app.config import Settings
 
 from .conftest import PASSWORD
@@ -93,7 +94,9 @@ def test_changing_password_or_contact_requires_current_password(api):
     me = f"{AUTH}/me"
     assert api.client.patch(me, json={"full_name": "Ana Paula"}, headers=headers).status_code == 200
     assert api.client.patch(me, json={"email": "ana@example.com"}, headers=headers).status_code == 200
-    for change in ({"password": "Nova-senha-1"}, {"email": "outra@example.com"}, {"phone": "85999990000"}):
+    changes = ({"password": "Nova-senha-1"}, {"email": "outra@example.com"}, {"phone": "85999990000"}, {"username": "ana"})
+    for change in changes:
+        rate_limit.login_by_account.clear()
         assert api.client.patch(me, json=change, headers=headers).status_code == 400
         wrong = {**change, "current_password": "errada"}
         assert api.client.patch(me, json=wrong, headers=headers).status_code in (400, 429)
@@ -117,11 +120,12 @@ def test_changing_password_keeps_only_the_current_session(api):
 
 def test_register_validates_and_escapes(api):
     register = f"{AUTH}/register"
-    base = {"full_name": "<b>Davi</b>", "password": "Senha-1234", "phone": ""}
-    assert api.client.post(register, json={**base, "email": "invalido"}).status_code == 422
-    assert api.client.post(register, json={**base, "email": " "}).status_code == 422
+    base = {"full_name": "<b>Davi</b>", "password": "Senha-1234", "phone": "(85) 98888-7777"}
+    for invalid in ({"email": "invalido"}, {"phone": ""}, {"phone": "98888-7777"}, {"username": "da vi"}, {"username": "85"}):
+        assert api.client.post(register, json={**base, **invalid}).status_code == 422
     created = api.client.post(register, json={**base, "email": "Davi@Example.com"})
     assert created.status_code == 201 and created.json()["user"]["email"] == "davi@example.com"
+    assert created.json()["user"]["phone"] == "85988887777"
     assert "<b>" not in api.email_html[0]
 
 

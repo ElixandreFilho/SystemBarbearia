@@ -21,17 +21,25 @@ async function submit() {
   loading.value = true;
   errorMessage.value = "";
   try {
-    await auth.login({
+    const changeToken = await auth.login({
       identifier: identifier.value,
       password: password.value,
     });
+    if (changeToken) {
+      // Pelo estado da navegação, e não pelo endereço, que ficaria no histórico.
+      await router.push({
+        path: "/reset-password",
+        state: { changeToken, identifier: identifier.value },
+      });
+      return;
+    }
     // A escolha feita na agenda só serve para clientes.
     if (auth.user?.role === "ADMIN") clearDraft();
     await router.push(auth.homePath);
   } catch (error) {
     errorMessage.value =
       error instanceof ApiError && error.status === 401
-        ? "E-mail, telefone ou senha incorretos."
+        ? "Usuário, telefone, e-mail ou senha incorretos."
         : errorText(error, "Não foi possível entrar.");
   } finally {
     loading.value = false;
@@ -45,10 +53,12 @@ async function submit() {
     <v-form @submit.prevent="submit">
       <v-text-field
         v-model="identifier"
-        label="E-mail ou telefone"
-        prepend-inner-icon="mdi-email-outline"
+        label="Usuário, telefone ou e-mail"
+        prepend-inner-icon="mdi-account-outline"
         variant="outlined"
         autocomplete="username"
+        autocapitalize="none"
+        spellcheck="false"
         hide-details="auto"
         required
       />

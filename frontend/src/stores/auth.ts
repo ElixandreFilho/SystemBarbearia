@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
 import { ApiError, apiRequest, setSessionRenewer } from '../services/api'
-import type { AuthResponse, User } from '../types/auth'
+import type { AuthResponse, PasswordChangeRequired, User } from '../types/auth'
 
 interface LoginPayload {
   identifier: string
@@ -11,8 +11,9 @@ interface LoginPayload {
 
 interface RegisterPayload {
   full_name: string
+  phone: string
+  username?: string
   email?: string
-  phone?: string
   password: string
 }
 
@@ -26,8 +27,15 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = data.user
   }
 
-  async function login(payload: LoginPayload) {
-    applyAuth(await apiRequest<AuthResponse>('/auth/login', { method: 'POST', body: JSON.stringify(payload) }))
+  /** Devolve a autorização para criar a senha quando a informada é provisória; nesse caso não há sessão. */
+  async function login(payload: LoginPayload): Promise<string | null> {
+    const data = await apiRequest<AuthResponse | PasswordChangeRequired>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    if ('password_change_token' in data) return data.password_change_token
+    applyAuth(data)
+    return null
   }
 
   async function register(payload: RegisterPayload) {

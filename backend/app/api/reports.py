@@ -56,7 +56,7 @@ async def list_period_customers(
         Appointment.status != AppointmentStatus.CANCELLED, *within(period)
     )
     rows = await db.execute(
-        select(User.id, User.full_name, User.avatar_id, totals.c.completed)
+        select(User.id, User.full_name, User.phone, User.avatar_id, totals.c.completed)
         .join(totals, totals.c.customer_id == User.id)
         .where(User.id.in_(in_period))
         .order_by(func.lower(User.full_name), User.id)
@@ -67,10 +67,11 @@ async def list_period_customers(
         CustomerSummaryResponse(
             customer_id=customer_id,
             customer_name=name,
+            customer_phone=phone,
             customer_avatar_id=avatar_id,
             customer_completed_count=count,
         )
-        for customer_id, name, avatar_id, count in rows
+        for customer_id, name, phone, avatar_id, count in rows
     ]
 
 

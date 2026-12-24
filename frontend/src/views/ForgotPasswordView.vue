@@ -56,8 +56,20 @@ async function submit() {
         >Enviar instruções</v-btn
       >
     </v-form>
+    <p class="forgot-note">
+      Não cadastrou e-mail? Peça uma nova senha à barbearia pelo WhatsApp.
+    </p>
     <template #links>
       <router-link to="/login">Voltar para o login</router-link>
     </template>
   </AuthCard>
 </template>
+
+<style scoped>
+.forgot-note {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+</style>
