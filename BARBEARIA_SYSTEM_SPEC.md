@@ -273,7 +273,7 @@ frontend/
 
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| **User** | id (UUID, PK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
+| **User** | id (UUID, PK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), whatsapp_without_ninth, password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
 | **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
 | **Service** | id, name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
 | **BusinessHours** | id, weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
@@ -410,7 +410,7 @@ Login → Dashboard (resumo do dia) → Agenda (visão dia/semana) → clique em
 - **Rotação:** cada `refresh` invalida o token anterior e emite um novo (`replaced_by_id`). Reuso de um refresh já trocado é tratado como possível roubo de token → revoga todas as sessões do usuário e registra em `AuditLog`.
 - **Logout:** revoga o refresh token atual (`revoked_at`).
 - **Senha provisória:** gerada pelo administrador (`POST /admin/customers/{id}/temporary-password` ou ao cadastrar o cliente), exibida uma única vez, só o hash é salvo. Vale 24 horas; ao entrar com ela, o cliente não recebe sessão, apenas um token para criar a própria senha. Gerar outra invalida a anterior.
-- **WhatsApp:** os botões abrem a conversa (`wa.me`) com a mensagem pronta; quem envia é o barbeiro, sem integração nem custo.
+- **WhatsApp:** os botões abrem a conversa (`wa.me`) com a mensagem pronta; quem envia é o barbeiro, sem integração nem custo. Contas antigas podem estar registradas sem o nono dígito: o link "Não abriu? Tentar sem o 9" abre pela outra opção e a guarda no cadastro (`PUT /admin/customers/whatsapp`), até o telefone mudar.
 - **Reset de senha:** token de uso único, hash salvo, TTL 30 minutos, enviado por Resend; nunca revela se o e-mail/telefone existe (mensagem genérica de sucesso sempre).
 - **Brute force:** contador `failed_login_attempts` + `locked_until` progressivo no `User`, mais rate limiting por IP no endpoint de login (ex.: 10 tentativas/15min via `slowapi` ou regra de Cloudflare).
 - **CORS:** `allow_origins` restrito ao domínio do frontend; nunca `*` com `allow_credentials=True`.

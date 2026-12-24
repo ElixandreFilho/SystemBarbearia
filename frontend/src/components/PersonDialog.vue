@@ -45,6 +45,7 @@ const emit = defineEmits<{ close: [] }>();
             :phone="person.phone"
             :name="person.full_name"
           />
+          <WhatsAppLink retry :phone="person.phone" :name="person.full_name" />
           <a v-if="person.email" :href="`mailto:${person.email}`"
             ><v-icon icon="mdi-email-outline" size="18" />{{ person.email }}</a
           >

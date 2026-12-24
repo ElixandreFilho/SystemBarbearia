@@ -13,6 +13,7 @@ import { useDisplay } from "vuetify";
 import { apiRequest } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import { useShopStore } from "../stores/shop";
+import { useWhatsappStore } from "../stores/whatsapp";
 import { useAutoDismiss } from "../composables/useAutoDismiss";
 import AdminDashboard from "../components/AdminDashboard.vue";
 import AppToast from "../components/AppToast.vue";
@@ -35,7 +36,7 @@ import {
   statusLabel,
 } from "../utils/format";
 import { cancellationMessage, reminderMessage } from "../utils/messages";
-import { formatPhone, whatsappUrl } from "../utils/phone";
+import { formatPhone } from "../utils/phone";
 
 interface Service {
   id: string;
@@ -133,6 +134,7 @@ interface DayForm {
 const router = useRouter();
 const auth = useAuthStore();
 const shop = useShopStore();
+const whatsapp = useWhatsappStore();
 const services = ref<Service[]>([]);
 const customers = ref<Customer[]>([]);
 const appointments = ref<AdminAppointment[]>([]);
@@ -1771,16 +1773,18 @@ async function showAppointmentCustomer(
   }
 }
 
-/** Lembrete ou aviso de cancelamento. Não há link para o que já passou nem sem telefone completo. */
-function appointmentWhatsapp(appointment: AdminAppointment) {
+/** Lembrete ou aviso de cancelamento. Não há mensagem para o que já passou. */
+function appointmentMessage(appointment: AdminAppointment) {
   const cancelled = appointment.status === "CANCELLED";
   if (appointment.date < formatDate(new Date())) return undefined;
   if (!cancelled && !isActive(appointment)) return undefined;
   const message = cancelled ? cancellationMessage : reminderMessage;
-  return whatsappUrl(
-    appointment.customer_phone,
-    message(appointment, shop.name),
-  );
+  return message(appointment, shop.name);
+}
+
+function appointmentWhatsapp(appointment: AdminAppointment) {
+  const message = appointmentMessage(appointment);
+  return message && whatsapp.url(appointment.customer_phone, message);
 }
 
 async function logout() {
@@ -1788,7 +1792,15 @@ async function logout() {
   await router.push("/login");
 }
 
+watch(
+  () => whatsapp.errorMessage,
+  (message) => {
+    if (message) errorMessage.value = message;
+  },
+);
+
 onMounted(async () => {
+  void whatsapp.load();
   await Promise.all([loadAdminData(), loadCustomers(), loadAppointments()]);
 });
 </script>
@@ -3478,6 +3490,14 @@ onMounted(async () => {
                   : "Enviar lembrete"
               }}</v-btn
             >
+            <WhatsAppLink
+              v-if="appointmentWhatsapp(appointmentDialog)"
+              class="detail-whatsapp-retry"
+              retry
+              :phone="appointmentDialog.customer_phone"
+              :name="appointmentDialog.customer_name"
+              :message="appointmentMessage(appointmentDialog)"
+            />
           </v-card-text>
           <v-card-actions
             v-if="appointmentDialogEditMode"
@@ -4815,6 +4835,11 @@ onMounted(async () => {
 }
 .detail-whatsapp {
   margin-top: 14px;
+}
+
+.detail-whatsapp-retry {
+  display: flex;
+  margin: 4px auto 0;
 }
 
 .day-strip {

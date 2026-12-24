@@ -2,9 +2,9 @@ import enum
 import uuid
 from datetime import date as Date, datetime, time as Time
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 
 
 class Base(DeclarativeBase):
@@ -29,6 +29,8 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str | None] = mapped_column(String(320), index=True)
     phone: Mapped[str | None] = mapped_column(String(30), index=True)
+    # A conta do WhatsApp ainda está registrada sem o nono dígito.
+    whatsapp_without_ninth: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Opcional, em minúsculas; serve para entrar no lugar do telefone ou do e-mail.
     username: Mapped[str | None] = mapped_column(String(30))
     password_hash: Mapped[str] = mapped_column(String(255))
@@ -46,6 +48,13 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     refresh_tokens: Mapped[list["RefreshToken"]] = relationship(back_populates="user")
+
+    @validates("phone")
+    def forget_whatsapp_choice(self, _: str, phone: str | None) -> str | None:
+        """A escolha vale para o número antigo, não para o novo."""
+        if phone != self.phone:
+            self.whatsapp_without_ninth = False
+        return phone
 
 
 class Avatar(Base):

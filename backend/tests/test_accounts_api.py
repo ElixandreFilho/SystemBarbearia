@@ -131,3 +131,29 @@ def test_profile_and_customer_form_protect_phone_and_username(api, admin):
         assert api.client.patch(path, json=change, headers=admin).status_code == code
     # O dono da barbearia pode continuar só com e-mail.
     assert api.client.patch(f"{AUTH}/me", json={"phone": None}, headers=admin).status_code == 200
+
+
+def test_whatsapp_choice_is_remembered_until_the_phone_changes(api, admin):
+    path = f"{CUSTOMERS}/whatsapp"
+    api.sql("UPDATE users SET phone = '85999990000' WHERE full_name = 'Ana'")
+    choice = {"phone": "85999990000", "without_ninth": True}
+    assert api.client.put(path, json=choice).status_code == 401
+    bruno = api.headers("bruno@example.com")
+    assert api.client.put(path, json=choice, headers=bruno).status_code == 403
+    assert api.client.get(path, headers=bruno).status_code == 403
+    assert api.client.put(path, json={**choice, "phone": "85911112222"}, headers=admin).status_code == 404
+
+    assert api.client.get(path, headers=admin).json() == []
+    assert api.client.put(path, json=choice, headers=admin).status_code == 204
+    assert api.client.get(path, headers=admin).json() == ["85999990000"]
+    assert api.client.put(path, json={**choice, "without_ninth": False}, headers=admin).status_code == 204
+    assert api.client.get(path, headers=admin).json() == []
+
+    api.client.put(path, json=choice, headers=admin)
+    customer = f"{CUSTOMERS}/{api.customer('Ana')}"
+    # Salvar o cadastro com o mesmo telefone não perde a escolha; trocar o número, sim.
+    same = {"full_name": "Ana", "phone": "(85) 99999-0000"}
+    assert api.client.patch(customer, json=same, headers=admin).status_code == 200
+    assert api.client.get(path, headers=admin).json() == ["85999990000"]
+    assert api.client.patch(customer, json={"phone": "85988887777"}, headers=admin).status_code == 200
+    assert api.client.get(path, headers=admin).json() == []

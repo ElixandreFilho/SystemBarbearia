@@ -2,8 +2,9 @@
 import { computed, ref, watch } from "vue";
 
 import { useShopStore } from "../stores/shop";
+import { useWhatsappStore } from "../stores/whatsapp";
 import { temporaryPasswordMessage } from "../utils/messages";
-import { whatsappUrl } from "../utils/phone";
+import WhatsAppLink from "./WhatsAppLink.vue";
 
 export interface TemporaryAccess {
   full_name: string;
@@ -16,20 +17,19 @@ const props = defineProps<{ access: TemporaryAccess | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const shop = useShopStore();
+const whatsapp = useWhatsappStore();
 const passwordRef = ref<HTMLElement | null>(null);
 const copyState = ref<"idle" | "copied" | "manual">("idle");
-const url = computed(
-  () =>
-    props.access &&
-    whatsappUrl(
-      props.access.phone,
-      temporaryPasswordMessage(
+const message = computed(() =>
+  props.access
+    ? temporaryPasswordMessage(
         props.access.full_name,
         props.access.password,
         shop.name,
-      ),
-    ),
+      )
+    : "",
 );
+const url = computed(() => whatsapp.url(props.access?.phone, message.value));
 
 watch(
   () => props.access,
@@ -97,6 +97,13 @@ async function copy() {
           rel="noopener noreferrer"
           >Enviar pelo WhatsApp</v-btn
         >
+        <WhatsAppLink
+          class="temporary-password-retry"
+          retry
+          :phone="access.phone"
+          :name="access.full_name"
+          :message="message"
+        />
         <v-btn
           class="secondary-button"
           :prepend-icon="
@@ -135,6 +142,10 @@ async function copy() {
   display: grid !important;
   grid-template-columns: 1fr !important;
   gap: 8px;
+}
+
+.temporary-password-retry {
+  justify-self: center;
 }
 
 .temporary-password-actions .v-btn {

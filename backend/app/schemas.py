@@ -416,6 +416,11 @@ class CustomerCreatedResponse(TemporaryPasswordResponse):
     customer: UserResponse
 
 
+class WhatsappChoice(BaseModel):
+    phone: str = Field(min_length=1, max_length=30)
+    without_ninth: bool
+
+
 class CustomerUpdate(PatchModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=120)
     username: OptionalUsername = None

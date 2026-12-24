@@ -23,6 +23,7 @@ from app.schemas import (
     CustomerUpdate,
     TemporaryPasswordResponse,
     UserResponse,
+    WhatsappChoice,
 )
 from app.security import hash_password
 from app.sessions import revoke_sessions
@@ -122,6 +123,27 @@ async def generate_temporary_password(
     await db.commit()
     response.headers["Cache-Control"] = "no-store"
     return access
+
+
+@router.get("/whatsapp", response_model=list[str])
+async def list_phones_without_ninth(_: AdminUser, db: DbSession) -> list[str]:
+    """Telefones cuja conta do WhatsApp só abre sem o nono dígito."""
+    return list(
+        await db.scalars(
+            select(User.phone).where(
+                User.role == UserRole.CUSTOMER, User.whatsapp_without_ninth.is_(True), User.phone.is_not(None)
+            )
+        )
+    )
+
+
+@router.put("/whatsapp", status_code=status.HTTP_204_NO_CONTENT)
+async def choose_whatsapp_number(payload: WhatsappChoice, _: AdminUser, db: DbSession) -> None:
+    customer = await db.scalar(select(User).where(User.phone == payload.phone, User.role == UserRole.CUSTOMER))
+    if customer is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="cliente não encontrado")
+    customer.whatsapp_without_ninth = payload.without_ninth
+    await db.commit()
 
 
 @router.get("/{customer_id}", response_model=UserResponse)
