@@ -30,6 +30,55 @@ PASSWORD = "Senha-de-teste-1"
 PASSWORD_HASH = hash_password(PASSWORD)
 
 
+def create_shop(connection, slug: str, name: str, people, services) -> str:
+    """Barbearia aberta todos os dias, das 8h às 12h e das 14h às 19h."""
+    shop = str(
+        connection.execute(
+            text("INSERT INTO shops (id, slug) VALUES (gen_random_uuid(), :slug) RETURNING id"), {"slug": slug}
+        ).scalar_one()
+    )
+    for person, role in people:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, shop_id, full_name, email, password_hash, role, is_active, failed_login_attempts)"
+                " VALUES (gen_random_uuid(), :shop, :name, :email, :hash, :role, true, 0)"
+            ),
+            {
+                "shop": shop,
+                "name": person,
+                "email": f"{person.lower()}@example.com",
+                "hash": PASSWORD_HASH,
+                "role": role,
+            },
+        )
+    for service, minutes, price in services:
+        connection.execute(
+            text(
+                "INSERT INTO services (id, shop_id, name, price_cents, duration_minutes, is_active)"
+                " VALUES (gen_random_uuid(), :shop, :name, :price, :minutes, true)"
+            ),
+            {"shop": shop, "name": service, "price": price, "minutes": minutes},
+        )
+    connection.execute(
+        text(
+            "INSERT INTO barbershop_settings (shop_id, name, timezone, capacity, booking_window_days,"
+            " min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes)"
+            " VALUES (:shop, :name, 'America/Fortaleza', 1, 2, 60, 30, 30)"
+        ),
+        {"shop": shop, "name": name},
+    )
+    for weekday in range(7):
+        for start, end in (("08:00", "12:00"), ("14:00", "19:00")):
+            connection.execute(
+                text(
+                    "INSERT INTO business_hours (id, shop_id, weekday, start_time, end_time)"
+                    " VALUES (gen_random_uuid(), :shop, :weekday, :start, :end)"
+                ),
+                {"shop": shop, "weekday": weekday, "start": start, "end": end},
+            )
+    return shop
+
+
 @pytest.fixture(scope="session")
 def engine():
     if not TEST_DATABASE_URL:
@@ -65,14 +114,24 @@ class Api:
             result = connection.execute(text(statement), params)
             return result.all() if result.returns_rows else None
 
-    def login(self, identifier: str, password: str = PASSWORD):
-        return self.client.post("/api/v1/auth/login", json={"identifier": identifier, "password": password})
+    def login(self, identifier: str, password: str = PASSWORD, shop: str | None = None):
+        return self.client.post(
+            "/api/v1/auth/login",
+            json={"identifier": identifier, "password": password},
+            headers={"X-Shop": shop} if shop else None,
+        )
 
-    def headers(self, identifier: str) -> dict[str, str]:
-        response = self.login(identifier)
+    def headers(self, identifier: str, shop: str | None = None) -> dict[str, str]:
+        response = self.login(identifier, shop=shop)
         assert response.status_code == 200, response.text
         self.client.cookies.clear()
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    @property
+    def refresh_cookie(self) -> str:
+        """Cookie de sessão atual, pronto para o cabeçalho."""
+        (cookie,) = [item for item in self.client.cookies.jar if item.name.startswith("refresh_token_")]
+        return f"{cookie.name}={cookie.value}"
 
     def customer(self, name: str) -> str:
         return str(self.sql("SELECT id FROM users WHERE full_name = :name", name=name)[0][0])
@@ -88,38 +147,13 @@ def api(app_client, engine, monkeypatch) -> Api:
             text("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version'")
         ).scalars()
         connection.execute(text(f"TRUNCATE {', '.join(tables)} CASCADE"))
-        for name, role in (("Admin", "ADMIN"), ("Ana", "CUSTOMER"), ("Bruno", "CUSTOMER"), ("Carla", "CUSTOMER")):
-            connection.execute(
-                text(
-                    "INSERT INTO users (id, full_name, email, password_hash, role, is_active, failed_login_attempts)"
-                    " VALUES (gen_random_uuid(), :name, :email, :hash, :role, true, 0)"
-                ),
-                {"name": name, "email": f"{name.lower()}@example.com", "hash": PASSWORD_HASH, "role": role},
-            )
-        for name, minutes, price in (("Corte", 30, 4000), ("Barba", 60, 3000), ("Combo", 90, 6500)):
-            connection.execute(
-                text(
-                    "INSERT INTO services (id, name, price_cents, duration_minutes, is_active)"
-                    " VALUES (gen_random_uuid(), :name, :price, :minutes, true)"
-                ),
-                {"name": name, "price": price, "minutes": minutes},
-            )
-        connection.execute(
-            text(
-                "INSERT INTO barbershop_settings (id, name, timezone, capacity, booking_window_days,"
-                " min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes)"
-                " VALUES (1, 'Barbearia', 'America/Fortaleza', 1, 2, 60, 30, 30)"
-            )
+        create_shop(
+            connection,
+            "barbearia",
+            "Barbearia",
+            people=(("Admin", "ADMIN"), ("Ana", "CUSTOMER"), ("Bruno", "CUSTOMER"), ("Carla", "CUSTOMER")),
+            services=(("Corte", 30, 4000), ("Barba", 60, 3000), ("Combo", 90, 6500)),
         )
-        for weekday in range(7):
-            for start, end in (("08:00", "12:00"), ("14:00", "19:00")):
-                connection.execute(
-                    text(
-                        "INSERT INTO business_hours (id, weekday, start_time, end_time)"
-                        " VALUES (gen_random_uuid(), :weekday, :start, :end)"
-                    ),
-                    {"weekday": weekday, "start": start, "end": end},
-                )
     for limiter in rate_limit.ALL_LIMITERS:
         limiter.clear()
     app_client.cookies.clear()

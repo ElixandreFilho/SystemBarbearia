@@ -2,9 +2,11 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { useAuthStore } from '../stores/auth'
 import HomeView from '../views/HomeView.vue'
+import { shopSlug } from '../utils/shopLink'
 
 const router = createRouter({
-  history: createWebHistory(),
+  // A barbearia faz parte da base: as rotas abaixo são sempre as da barbearia aberta.
+  history: createWebHistory(shopSlug ? `/${shopSlug}` : '/'),
   routes: [
     // A agenda é a porta de entrada: o login só é pedido na hora de confirmar.
     { path: '/', component: HomeView, meta: { guestOnly: true, restoresSession: true } },

@@ -1,3 +1,5 @@
+import { shopSlug } from '../utils/shopLink'
+
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'
 
 export function avatarUrl(avatarId: string): string {
@@ -55,6 +57,7 @@ export function setSessionRenewer(renewer: SessionRenewer) {
 async function send(path: string, options: RequestInit, accessToken?: string): Promise<Response> {
   const headers = new Headers(options.headers)
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (shopSlug) headers.set('X-Shop', shopSlug)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
   try {
     return await fetch(`${API_BASE_URL}${path}`, { ...options, headers, credentials: 'include' })

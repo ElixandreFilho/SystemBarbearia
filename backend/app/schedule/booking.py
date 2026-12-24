@@ -29,24 +29,24 @@ from app.schedule.availability import (
     subtract_intervals,
 )
 from app.schemas import AvailabilityResponse, PartialSlotResponse
+from app.shops import current_shop_id
 
 ACTIVE_STATUSES = (AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED)
 
 
 async def lock_schedule(db: AsyncSession, *dates: date) -> None:
-    """Serializa escritas por dia. A ordem fixa evita deadlock ao mover entre datas."""
+    """Serializa escritas por barbearia e dia. A ordem fixa evita deadlock ao mover entre datas."""
     for target_date in sorted(set(dates)):
-        digest = hashlib.sha256(target_date.isoformat().encode()).digest()
+        digest = hashlib.sha256(f"{current_shop_id(db)}|{target_date.isoformat()}".encode()).digest()
         key = int.from_bytes(digest[:8], byteorder="big", signed=True)
         await db.execute(select(func.pg_advisory_xact_lock(key)))
 
 
 async def load_shop_settings(db: AsyncSession) -> BarbershopSettings:
-    settings = await db.get(BarbershopSettings, 1)
+    settings = await db.get(BarbershopSettings, current_shop_id(db))
     if settings is not None:
         return settings
     return BarbershopSettings(
-        id=1,
         name="Barbearia",
         timezone=get_settings().barbershop_timezone,
         booking_window_days=6,

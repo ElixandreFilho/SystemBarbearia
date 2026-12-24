@@ -70,13 +70,13 @@ def test_admin_appointments_include_the_customer_photo(api, tomorrow):
 
 
 def test_shop_name_is_public_and_changes_for_everyone(api):
-    assert api.client.get("/api/v1/shop").json() == {"name": "Barbearia"}
+    assert api.client.get("/api/v1/shop").json() == {"slug": "barbearia", "name": "Barbearia"}
     change = {"name": "  Navalha   & Cia "}
     denied = api.client.patch("/api/v1/admin/settings", json=change, headers=api.headers("ana@example.com"))
     assert denied.status_code == 403
     admin = api.headers("admin@example.com")
     assert api.client.patch("/api/v1/admin/settings", json=change, headers=admin).status_code == 200
-    assert api.client.get("/api/v1/shop").json() == {"name": "Navalha & Cia"}
+    assert api.client.get("/api/v1/shop").json() == {"slug": "barbearia", "name": "Navalha & Cia"}
     assert api.client.patch("/api/v1/admin/settings", json={"name": "    "}, headers=admin).status_code == 422
     # Também nos e-mails, com o nome escapado.
     api.client.post(
@@ -87,4 +87,4 @@ def test_shop_name_is_public_and_changes_for_everyone(api):
 
 def test_shop_name_has_a_default_before_configuration(api):
     api.sql("DELETE FROM barbershop_settings")
-    assert api.client.get("/api/v1/shop").json() == {"name": "Barbearia"}
+    assert api.client.get("/api/v1/shop").json() == {"slug": "barbearia", "name": "Barbearia"}

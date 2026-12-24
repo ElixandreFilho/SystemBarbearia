@@ -14,8 +14,8 @@ def admin(api):
 
 def add(api, name: str, service: str, day, start: str, status: str, cents: int, notes: str | None = None) -> None:
     api.sql(
-        "WITH a AS (INSERT INTO appointments (id, customer_id, date, start_time, end_time, status, total_price_cents,"
-        " total_duration_minutes, notes, created_by) VALUES (gen_random_uuid(), :customer, :day, CAST(:start AS time),"
+        "WITH a AS (INSERT INTO appointments (id, shop_id, customer_id, date, start_time, end_time, status, total_price_cents,"
+        " total_duration_minutes, notes, created_by) VALUES (gen_random_uuid(), (SELECT shop_id FROM users WHERE id = :customer), :customer, :day, CAST(:start AS time),"
         " CAST(:start AS time) + interval '30 min', CAST(:status AS appointment_status), :cents, 30, :notes, :customer)"
         " RETURNING id) INSERT INTO appointment_services (id, appointment_id, service_id, price_cents_snapshot,"
         " duration_minutes_snapshot) SELECT gen_random_uuid(), id, :service, :cents, 30 FROM a",

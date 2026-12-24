@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete
 
-from app.dependencies import DbSession, get_current_user
+from app.dependencies import CurrentShop, DbSession, get_current_user
 from app.models import Avatar, User
 from app.schedule.booking import load_shop_settings
 from app.schemas import ShopResponse, UserResponse
@@ -40,9 +40,9 @@ async def read_limited_body(request: Request, limit: int) -> bytes:
 
 
 @router.get("/shop", response_model=ShopResponse)
-async def get_shop(db: DbSession) -> ShopResponse:
+async def get_shop(shop: CurrentShop, db: DbSession) -> ShopResponse:
     """Público: a tela de login também mostra o nome da barbearia."""
-    return ShopResponse(name=(await load_shop_settings(db)).name)
+    return ShopResponse(slug=shop.slug, name=(await load_shop_settings(db)).name)
 
 
 @router.put("/auth/me/avatar", response_model=UserResponse)

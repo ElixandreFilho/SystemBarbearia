@@ -11,6 +11,8 @@ import * as components from './vuetify-components'
 
 import App from './App.vue'
 import router from './router'
+import { apiRequest } from './services/api'
+import { lastShop, shopSlug } from './utils/shopLink'
 import './styles/tokens.css'
 import './styles/design-tokens.css'
 import './styles/themes.css'
@@ -69,4 +71,13 @@ const vuetify = createVuetify({
   },
 })
 
-createApp(App).use(createPinia()).use(vuetify).use(router).mount('#app')
+/** Sem a barbearia no endereço, usa a última aberta neste aparelho ou a única que existir. */
+async function findShop(): Promise<string | null> {
+  if (shopSlug) return null
+  return lastShop() ?? (await apiRequest<{ slug: string }>('/shop').catch(() => null))?.slug ?? null
+}
+
+void findShop().then((slug) => {
+  if (slug) location.replace(`/${slug}${location.pathname}${location.search}`)
+  else createApp(App).use(createPinia()).use(vuetify).use(router).mount('#app')
+})

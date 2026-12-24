@@ -1,9 +1,10 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { apiRequest } from '../services/api'
+import { ApiError, apiRequest } from '../services/api'
+import { lastShop, rememberShop, shopSlug } from '../utils/shopLink'
 
-const STORAGE_KEY = 'shop-name'
+const STORAGE_KEY = `shop-name:${shopSlug}`
 
 function savedName(): string | null {
   try {
@@ -17,6 +18,8 @@ function savedName(): string | null {
 export const useShopStore = defineStore('shop', () => {
   // O último nome conhecido evita que a tela abra com um texto e troque em seguida.
   const name = ref(savedName() || 'Barbearia')
+  /** O endereço aberto não é de nenhuma barbearia. */
+  const missing = ref(false)
 
   function setName(value: string) {
     name.value = value
@@ -29,11 +32,17 @@ export const useShopStore = defineStore('shop', () => {
 
   async function load() {
     try {
-      setName((await apiRequest<{ name: string }>('/shop')).name)
-    } catch {
+      const shop = await apiRequest<{ slug: string; name: string }>('/shop')
+      setName(shop.name)
+      rememberShop(shop.slug)
+      missing.value = false
+    } catch (error) {
       // Sem resposta do servidor, mantém o último nome conhecido.
+      if (!(error instanceof ApiError) || error.status !== 404) return
+      missing.value = true
+      if (lastShop() === shopSlug) rememberShop(null)
     }
   }
 
-  return { name, setName, load }
+  return { name, missing, setName, load }
 })

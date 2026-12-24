@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import AuthCard from "./components/AuthCard.vue";
 import ProfileDialog from "./components/ProfileDialog.vue";
 import ThemeToggle from "./components/ThemeToggle.vue";
 import UserAvatar from "./components/UserAvatar.vue";
@@ -41,7 +42,10 @@ watch(
 
 <template>
   <v-app>
-    <v-app-bar v-if="auth.user || route.path === '/'" class="global-app-bar">
+    <v-app-bar
+      v-if="!shop.missing && (auth.user || route.path === '/')"
+      class="global-app-bar"
+    >
       <v-app-bar-title class="global-brand"
         ><span class="global-brand-mark" aria-hidden="true"
           ><v-icon icon="mdi-content-cut" size="17" /></span
@@ -69,6 +73,14 @@ watch(
       </div>
     </v-app-bar>
     <ProfileDialog v-if="auth.user" v-model="profileOpen" />
-    <v-main><router-view /></v-main>
+    <v-main>
+      <AuthCard
+        v-if="shop.missing"
+        icon="mdi-store-search-outline"
+        title="Barbearia não encontrada"
+        subtitle="Confira o link que a sua barbearia enviou"
+      />
+      <router-view v-else />
+    </v-main>
   </v-app>
 </template>

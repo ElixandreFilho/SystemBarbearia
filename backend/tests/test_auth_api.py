@@ -49,19 +49,19 @@ def test_locked_account_answers_like_a_wrong_password(api):
 
 def test_reused_refresh_token_revokes_every_session(api):
     api.login("ana@example.com")
-    stolen = api.client.cookies["refresh_token"]
+    stolen = api.refresh_cookie
     assert api.client.post(f"{AUTH}/refresh").status_code == 200
     api.sql("UPDATE refresh_tokens SET revoked_at = now() - interval '5 minutes' WHERE revoked_at IS NOT NULL")
-    current = api.client.cookies["refresh_token"]
+    current = api.refresh_cookie
     api.client.cookies.clear()
     for token in (stolen, current):
-        response = api.client.post(f"{AUTH}/refresh", headers={"Cookie": f"refresh_token={token}"})
+        response = api.client.post(f"{AUTH}/refresh", headers={"Cookie": token})
         assert response.status_code == 401
 
 
 def test_two_tabs_can_refresh_with_the_same_cookie(api):
     api.login("ana@example.com")
-    cookie = {"Cookie": f"refresh_token={api.client.cookies['refresh_token']}"}
+    cookie = {"Cookie": api.refresh_cookie}
     api.client.cookies.clear()
     for _ in range(2):
         assert api.client.post(f"{AUTH}/refresh", headers=cookie).status_code == 200
@@ -70,7 +70,7 @@ def test_two_tabs_can_refresh_with_the_same_cookie(api):
 
 def test_logged_out_token_cannot_be_refreshed(api):
     api.login("ana@example.com")
-    cookie = {"Cookie": f"refresh_token={api.client.cookies['refresh_token']}"}
+    cookie = {"Cookie": api.refresh_cookie}
     assert api.client.post(f"{AUTH}/logout").status_code == 204
     api.client.cookies.clear()
     assert api.client.post(f"{AUTH}/refresh", headers=cookie).status_code == 401
@@ -104,7 +104,7 @@ def test_changing_password_or_contact_requires_current_password(api):
 
 def test_changing_password_keeps_only_the_current_session(api):
     api.login("ana@example.com")
-    other = {"Cookie": f"refresh_token={api.client.cookies['refresh_token']}"}
+    other = {"Cookie": api.refresh_cookie}
     api.client.cookies.clear()
     token = api.login("ana@example.com").json()["access_token"]
     response = api.client.patch(

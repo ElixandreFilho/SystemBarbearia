@@ -28,6 +28,16 @@ npm run dev
 
 Frontend: <http://localhost:5173>
 
+### Barbearias e administradores
+
+Cada barbearia tem o próprio link (`http://localhost:5173/<barbearia>`) e só enxerga os próprios dados.
+A migração cria a primeira. Para criar o administrador dela ou outra barbearia já com o administrador:
+
+```bash
+docker compose exec -e PYTHONPATH=. api python scripts/create_admin.py --name "Nome" --email nome@exemplo.com --password "senha"
+docker compose exec -e PYTHONPATH=. api python scripts/create_admin.py --new-shop "Navalha de Ouro" --name "Nome" --email nome@exemplo.com --password "senha"
+```
+
 #### Testar no celular
 
 Com o celular na mesma rede Wi-Fi, troque `192.168.0.10` pelo IP do computador:

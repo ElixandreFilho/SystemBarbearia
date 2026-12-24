@@ -71,7 +71,7 @@ def test_admin_creates_customer_with_temporary_password(api, admin):
 
 def test_temporary_password_only_lets_the_customer_create_a_new_one(api, admin):
     api.login("ana@example.com")
-    old_session = {"Cookie": f"refresh_token={api.client.cookies['refresh_token']}"}
+    old_session = {"Cookie": api.refresh_cookie}
     api.client.cookies.clear()
     temporary = generate(api, admin)
     assert api.client.post(f"{AUTH}/refresh", headers=old_session).status_code == 401
@@ -79,7 +79,7 @@ def test_temporary_password_only_lets_the_customer_create_a_new_one(api, admin):
 
     entered = api.login("ana@example.com", temporary)
     assert entered.status_code == 200 and set(entered.json()) == {"password_change_token"}
-    assert "refresh_token" not in api.client.cookies
+    assert not list(api.client.cookies.jar)
     payload = {"token": entered.json()["password_change_token"], "password": "Minha-senha-1"}
     assert api.client.post(CONFIRM, json=payload).status_code == 200
     assert api.client.post(CONFIRM, json=payload).status_code == 400

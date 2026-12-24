@@ -1,8 +1,9 @@
 from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -17,8 +18,8 @@ from app.accounts import (
 )
 from app.audit import record_audit
 from app.config import get_settings
-from app.dependencies import DbSession, get_current_user
-from app.models import PasswordResetToken, RefreshToken, User, UserRole
+from app.dependencies import CurrentShop, DbSession, get_current_user
+from app.models import PasswordResetToken, RefreshToken, Shop, User, UserRole
 from app.notifications import deliver_email
 from app.schedule.booking import load_shop_settings
 from app.schemas import (
@@ -35,7 +36,7 @@ from app.security import create_access_token, create_opaque_token, hash_password
 from app.sessions import revoke_sessions
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-REFRESH_COOKIE = "refresh_token"
+REFRESH_COOKIE_PATH = "/api/v1/auth"
 # Duas abas podem renovar com o mesmo cookie; fora dessa folga, reuso indica cookie roubado.
 REFRESH_REUSE_LEEWAY = timedelta(seconds=30)
 # Barreira contra ataque distribuído. O limite por IP age bem antes, então um terceiro
@@ -46,16 +47,21 @@ ACCOUNT_LOCK_DURATION = timedelta(minutes=15)
 DUMMY_PASSWORD_HASH = hash_password(create_opaque_token())
 
 
-def set_refresh_cookie(response: Response, token: str) -> None:
+def refresh_cookie(shop_id: UUID) -> str:
+    """Um cookie por barbearia: entrar numa não encerra a sessão aberta em outra."""
+    return f"refresh_token_{shop_id.hex}"
+
+
+def set_refresh_cookie(response: Response, shop: Shop, token: str) -> None:
     settings = get_settings()
     response.set_cookie(
-        REFRESH_COOKIE,
+        refresh_cookie(shop.id),
         token,
         max_age=settings.refresh_token_expire_days * 86400,
         httponly=True,
         secure=settings.refresh_cookie_secure,
         samesite="strict",
-        path="/api/v1/auth",
+        path=REFRESH_COOKIE_PATH,
     )
 
 
@@ -79,7 +85,12 @@ def auth_response(user: User) -> AuthResponse:
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(
-    payload: RegisterRequest, request: Request, response: Response, db: DbSession, background: BackgroundTasks
+    payload: RegisterRequest,
+    request: Request,
+    response: Response,
+    shop: CurrentShop,
+    db: DbSession,
+    background: BackgroundTasks,
 ) -> AuthResponse:
     rate_limit.register_by_ip.acquire(rate_limit.client_ip(request))
     email = normalize_email(payload.email)
@@ -119,17 +130,17 @@ async def register(
             f"Cadastro confirmado | {shop_name}",
             f"<p>Olá, {escape(user.full_name)}.</p><p>Seu cadastro em {escape(shop_name)} foi confirmado.</p>",
         )
-    set_refresh_cookie(response, raw_refresh)
+    set_refresh_cookie(response, shop, raw_refresh)
     return auth_response(user)
 
 
 @router.post("/login", response_model=AuthResponse | PasswordChangeRequired)
 async def login(
-    payload: LoginRequest, request: Request, response: Response, db: DbSession
+    payload: LoginRequest, request: Request, response: Response, shop: CurrentShop, db: DbSession
 ) -> AuthResponse | PasswordChangeRequired:
     identifier = payload.identifier.strip()
     ip = rate_limit.client_ip(request)
-    account_key = f"{ip}|{identifier.lower()}"
+    account_key = f"{ip}|{shop.id}|{identifier.lower()}"
     rate_limit.login_by_ip.acquire(ip)
     rate_limit.login_by_account.acquire(account_key)
 
@@ -167,14 +178,15 @@ async def login(
         return PasswordChangeRequired(password_change_token=token)
     raw_refresh = await persist_refresh_token(db, user, request)
     await db.commit()
-    set_refresh_cookie(response, raw_refresh)
+    set_refresh_cookie(response, shop, raw_refresh)
     return auth_response(user)
 
 
 @router.post("/refresh", response_model=AuthResponse)
 async def refresh(
-    request: Request, response: Response, db: DbSession, refresh_token: Annotated[str | None, Cookie()] = None
+    request: Request, response: Response, shop: CurrentShop, db: DbSession
 ) -> AuthResponse:
+    refresh_token = request.cookies.get(refresh_cookie(shop.id))
     invalid_session = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão inválida")
     if not refresh_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="sessão ausente")
@@ -206,18 +218,19 @@ async def refresh(
             select(RefreshToken.id).where(RefreshToken.token_hash == hash_token(new_raw))
         )
     await db.commit()
-    set_refresh_cookie(response, new_raw)
+    set_refresh_cookie(response, shop, new_raw)
     return auth_response(user)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response, db: DbSession, refresh_token: Annotated[str | None, Cookie()] = None) -> None:
+async def logout(request: Request, response: Response, shop: CurrentShop, db: DbSession) -> None:
+    refresh_token = request.cookies.get(refresh_cookie(shop.id))
     if refresh_token:
         stored = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == hash_token(refresh_token)))
         if stored and stored.revoked_at is None:
             stored.revoked_at = datetime.now(UTC)
             await db.commit()
-    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth")
+    response.delete_cookie(refresh_cookie(shop.id), path=REFRESH_COOKIE_PATH)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -228,10 +241,11 @@ async def me(user: Annotated[User, Depends(get_current_user)]) -> UserResponse:
 @router.patch("/me", response_model=UserResponse)
 async def update_me(
     payload: UpdateProfileRequest,
+    request: Request,
     user: Annotated[User, Depends(get_current_user)],
     db: DbSession,
-    refresh_token: Annotated[str | None, Cookie()] = None,
 ) -> UserResponse:
+    refresh_token = request.cookies.get(refresh_cookie(user.shop_id))
     updates = payload.model_dump(exclude_unset=True)
     current_password = updates.pop("current_password", None)
     if "email" in updates:
@@ -283,17 +297,17 @@ async def update_me(
 
 @router.post("/password-reset/request")
 async def request_password_reset(
-    payload: PasswordResetRequest, request: Request, db: DbSession, background: BackgroundTasks
+    payload: PasswordResetRequest, request: Request, shop: CurrentShop, db: DbSession, background: BackgroundTasks
 ) -> dict[str, str]:
     email = payload.email.lower()
     rate_limit.password_reset_by_ip.acquire(rate_limit.client_ip(request))
-    rate_limit.password_reset_by_account.acquire(email)
+    rate_limit.password_reset_by_account.acquire(f"{shop.id}|{email}")
     user = await db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
     if user and user.email:
         raw_token = await create_reset_token(db, user, datetime.now(UTC))
         await db.commit()
         shop_name = (await load_shop_settings(db)).name
-        reset_url = f"{get_settings().app_base_url}/reset-password?token={raw_token}"
+        reset_url = f"{get_settings().app_base_url}/{shop.slug}/reset-password?token={raw_token}"
         background.add_task(
             deliver_email,
             user.email,
@@ -324,7 +338,9 @@ async def invalidate_reset_tokens(db: DbSession, user: User, now: datetime) -> N
 
 
 @router.post("/password-reset/confirm")
-async def confirm_password_reset(payload: PasswordResetConfirm, request: Request, db: DbSession) -> dict[str, str]:
+async def confirm_password_reset(
+    payload: PasswordResetConfirm, request: Request, _: CurrentShop, db: DbSession
+) -> dict[str, str]:
     rate_limit.password_reset_by_ip.acquire(f"confirm|{rate_limit.client_ip(request)}")
     invalid_token = HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="token inválido ou expirado")
     now = datetime.now(UTC)

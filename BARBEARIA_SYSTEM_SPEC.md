@@ -41,11 +41,11 @@
 
 ## 1. Visão geral do sistema
 
-Sistema web de agendamento para **uma barbearia** (single-tenant, não é um SaaS multi-barbearia nesta fase — ver decisão abaixo), com dois perfis de acesso: **ADMIN** (dono/barbeiro) e **CLIENTE**.
+Sistema web de agendamento para **várias barbearias**, cada uma com o próprio link, clientes e agenda, com dois perfis de acesso: **ADMIN** (dono/barbeiro) e **CLIENTE**.
 
 O núcleo do produto é o motor de disponibilidade: transformar duração de serviços + horário de funcionamento + capacidade simultânea + exceções (folgas, feriados, bloqueios) em uma lista confiável de horários agendáveis, sem jamais permitir overbooking — mesmo sob concorrência real.
 
-**[DECISÃO] Single-tenant vs. multi-tenant.** A especificação fala sempre de "a barbearia" no singular. Modelar como multi-tenant desde já adicionaria uma coluna `barbershop_id` em quase toda tabela sem necessidade real hoje. Decisão: construir single-tenant (uma linha de configurações `BarbershopSettings`), mas isolar toda a lógica de disponibilidade/configuração atrás de um módulo `schedule` de forma que, se um dia for necessário suportar múltiplas unidades, a migração seja "adicionar uma FK", não "reescrever o motor de agendamento".
+**[DECISÃO] Várias barbearias no mesmo sistema.** Um banco e uma aplicação atendem todas; cada registro guarda a sua barbearia (`shop_id`). O filtro não fica em cada rota: `app/shops.py` o aplica a toda leitura, alteração e exclusão, preenche os registros novos e recusa consultas sem barbearia definida. A barbearia vem da conta de quem entrou ou, antes do login, do endereço (`/<barbearia>`, enviado no cabeçalho `X-Shop`). A mesma pessoa pode ter contas independentes em barbearias diferentes. Um barbeiro por barbearia nesta fase.
 
 **Fora de escopo nesta fase (roadmap futuro):** pagamento online, múltiplos barbeiros/profissionais com agendas independentes, app nativo, integração WhatsApp/SMS real (a arquitetura já deixa o gancho pronto), **lembrete automático antes do atendimento** (removido a pedido — ver [DECISÃO] na seção 15: exigiria um processo rodando continuamente, e portanto hospedagem *always-on* paga).
 
@@ -273,13 +273,14 @@ frontend/
 
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| **User** | id (UUID, PK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), whatsapp_without_ninth, password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
-| **BarbershopSettings** | id (fixo=1), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Linha única (singleton). `no_show_grace_minutes` só orienta a sinalização visual da agenda (seção 4.7) — nenhum job lê esse campo |
-| **Service** | id, name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
-| **BusinessHours** | id, weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
-| **SpecialDate** | id, date (unique), is_closed, custom_open_time, custom_close_time, label | Feriados/exceções |
-| **BlockedSlot** | id, date, start_time, end_time, reason, created_by (FK User) | Bloqueio pontual reversível |
-| **Appointment** | id, customer_id (FK User), date, start_time, end_time, status (enum), total_price_cents, total_duration_minutes, notes, created_by (FK User), cancelled_at, cancelled_by (FK User), cancellation_reason, created_at, updated_at | Índice composto (date, start_time, status). Sem campo de lembrete — não existe mais essa notificação |
+| **Shop** | id (UUID, PK), slug (unique), created_at | A barbearia; o slug é o endereço dela. E-mail, telefone e nome de usuário são únicos dentro de cada uma |
+| **User** | id (UUID, PK), shop_id (FK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), whatsapp_without_ninth, password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
+| **BarbershopSettings** | shop_id (PK, FK), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Uma linha por barbearia |
+| **Service** | id, shop_id (FK), name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
+| **BusinessHours** | id, shop_id (FK), weekday (0–6), start_time, end_time | Múltiplas linhas por weekday = múltiplos intervalos |
+| **SpecialDate** | id, shop_id (FK), date (única por barbearia), is_closed, custom_open_time, custom_close_time, label | Feriados/exceções |
+| **BlockedSlot** | id, shop_id (FK), date, start_time, end_time, reason, created_by (FK User) | Bloqueio pontual reversível |
+| **Appointment** | id, shop_id (FK), customer_id (FK User da mesma barbearia, garantido pelo banco), date, start_time, end_time, status (enum), total_price_cents, total_duration_minutes, notes, created_by (FK User), cancelled_at, cancelled_by (FK User), cancellation_reason, created_at, updated_at | Índice composto (date, start_time, status). Sem campo de lembrete — não existe mais essa notificação |
 | **AppointmentService** | id, appointment_id (FK), service_id (FK), price_cents_snapshot, duration_minutes_snapshot | Snapshot no momento da reserva — editar preço de um serviço não altera agendamentos passados |
 | **Notification** | id, user_id (FK), appointment_id (FK nullable), channel (EMAIL/WEB_PUSH/WHATSAPP), type (enum), status (PENDING/SENT/FAILED), payload (JSONB), sent_at, error_message, created_at | Extensível a novos canais |
 | **PasswordResetToken** | id, user_id (FK), token_hash, expires_at, used_at, created_at | Token nunca guardado em texto puro |
@@ -305,7 +306,7 @@ User (1) ───────< BlockedSlot (created_by)
 Appointment (1) ───────< AppointmentService >─────── (N) Service
 Appointment (1) ───────< Notification (opcional)
 
-BarbershopSettings (singleton, sem FKs de entrada)
+Shop 1──1 BarbershopSettings; 1──N User, Service, BusinessHours, SpecialDate, BlockedSlot, Appointment
 BusinessHours (N linhas independentes, por weekday)
 SpecialDate (N linhas, por date)
 BlockedSlot (N linhas, por date+intervalo)
@@ -406,7 +407,7 @@ Login → Dashboard (resumo do dia) → Agenda (visão dia/semana) → clique em
 **[DECISÃO] JWT + refresh token em cookie httpOnly, não sessão de servidor pura.** Justificativa: a API é stateless por design (facilita rodar em plataformas como Render sem sticky session, e escalar para múltiplas réplicas depois se necessário), e o frontend é uma SPA separada do backend (subdomínios distintos atrás do Cloudflare) — um JWT de curta duração no `Authorization: Bearer` resolve isso sem exigir armazenamento de sessão compartilhado (Redis) só para autenticação. Sessão de servidor pura exigiria esse armazenamento compartilhado sem trazer benefício adicional aqui.
 
 - **Access token:** JWT (HS256, chave forte em variável de ambiente), TTL 15 minutos, claims mínimas (`sub`, `role`, `exp`).
-- **Refresh token:** string opaca aleatória (não JWT), hash armazenado em `RefreshToken`, TTL 30 dias, entregue como cookie `httpOnly; Secure; SameSite=Strict; Domain=api.dominio.com; Path=/api/v1/auth`.
+- **Refresh token:** string opaca aleatória (não JWT), hash armazenado em `RefreshToken`, TTL 30 dias, entregue num cookie por barbearia, `httpOnly; Secure; SameSite=Strict; Domain=api.dominio.com; Path=/api/v1/auth`.
 - **Rotação:** cada `refresh` invalida o token anterior e emite um novo (`replaced_by_id`). Reuso de um refresh já trocado é tratado como possível roubo de token → revoga todas as sessões do usuário e registra em `AuditLog`.
 - **Logout:** revoga o refresh token atual (`revoked_at`).
 - **Senha provisória:** gerada pelo administrador (`POST /admin/customers/{id}/temporary-password` ou ao cadastrar o cliente), exibida uma única vez, só o hash é salvo. Vale 24 horas; ao entrar com ela, o cliente não recebe sessão, apenas um token para criar a própria senha. Gerar outra invalida a anterior.

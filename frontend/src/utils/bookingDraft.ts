@@ -1,4 +1,5 @@
 import { formatDate } from './format'
+import { shopSlug } from './shopLink'
 
 /** Horário que o visitante escolheu antes de entrar na conta. Não reserva nada. */
 export interface BookingDraft {
@@ -7,7 +8,7 @@ export interface BookingDraft {
   serviceIds: string[]
 }
 
-const STORAGE_KEY = 'booking-draft'
+const STORAGE_KEY = `booking-draft:${shopSlug}`
 
 export function readDraft(): BookingDraft | null {
   try {

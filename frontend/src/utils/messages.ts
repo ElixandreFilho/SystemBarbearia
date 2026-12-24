@@ -1,4 +1,5 @@
 import { formatTime, parseDate } from './format'
+import { shopUrl } from './shopLink'
 
 interface Booking {
   customer_name: string
@@ -16,9 +17,9 @@ export function reminderMessage(booking: Booking, shop: string): string {
 }
 
 export function cancellationMessage(booking: Booking, shop: string): string {
-  return `Olá, ${firstName(booking.customer_name)}! Seu horário de ${dayAndTime(booking)}, na ${shop}, foi cancelado. Para marcar outro: ${location.origin}`
+  return `Olá, ${firstName(booking.customer_name)}! Seu horário de ${dayAndTime(booking)}, na ${shop}, foi cancelado. Para marcar outro: ${shopUrl}`
 }
 
 export function temporaryPasswordMessage(name: string, password: string, shop: string): string {
-  return `Olá, ${firstName(name)}! Sua senha provisória na ${shop} é ${password}\n\nEntre em ${location.origin}/login com seu telefone. Ela vale por 24 horas, e você cria a sua própria senha ao entrar.`
+  return `Olá, ${firstName(name)}! Sua senha provisória na ${shop} é ${password}\n\nEntre em ${shopUrl}/login com seu telefone. Ela vale por 24 horas, e você cria a sua própria senha ao entrar.`
 }

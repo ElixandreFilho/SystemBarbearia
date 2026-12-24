@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import date as Date, datetime, time as Time
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, validates
 
@@ -11,18 +11,36 @@ class Base(DeclarativeBase):
     pass
 
 
+class Shop(Base):
+    __tablename__ = "shops"
+    __table_args__ = (UniqueConstraint("slug", name="shops_slug_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Endereço da barbearia: meusistema.com/<slug>. O nome exibido fica em BarbershopSettings.
+    slug: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShopMixin:
+    """Tabela com dados de uma barbearia. O filtro e o preenchimento automáticos ficam em app/shops.py."""
+
+    shop_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shops.id"))
+
+
 class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
     CUSTOMER = "CUSTOMER"
 
 
-class User(Base):
+class User(ShopMixin, Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("email IS NOT NULL OR phone IS NOT NULL", name="ck_users_contact"),
-        UniqueConstraint("email", name="users_email_key"),
-        UniqueConstraint("phone", name="users_phone_key"),
-        UniqueConstraint("username", name="users_username_key"),
+        # A mesma pessoa pode ter conta em mais de uma barbearia.
+        UniqueConstraint("shop_id", "email", name="users_shop_email_key"),
+        UniqueConstraint("shop_id", "phone", name="users_shop_phone_key"),
+        UniqueConstraint("shop_id", "username", name="users_shop_username_key"),
+        UniqueConstraint("id", "shop_id", name="users_id_shop_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -86,8 +104,9 @@ class RefreshToken(Base):
     user: Mapped[User] = relationship(back_populates="refresh_tokens", foreign_keys=[user_id])
 
 
-class Service(Base):
+class Service(ShopMixin, Base):
     __tablename__ = "services"
+    __table_args__ = (Index("ix_services_shop_id", "shop_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(120))
@@ -99,7 +118,7 @@ class Service(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class BarbershopSettings(Base):
+class BarbershopSettings(ShopMixin, Base):
     __tablename__ = "barbershop_settings"
     __table_args__ = (
         CheckConstraint(
@@ -109,7 +128,7 @@ class BarbershopSettings(Base):
         ),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    shop_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shops.id"), primary_key=True)
     name: Mapped[str] = mapped_column(String(160), default="Barbearia")
     timezone: Mapped[str] = mapped_column(String(64), default="America/Fortaleza")
     capacity: Mapped[int] = mapped_column(Integer, default=1)
@@ -123,8 +142,9 @@ class BarbershopSettings(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class BusinessHours(Base):
+class BusinessHours(ShopMixin, Base):
     __tablename__ = "business_hours"
+    __table_args__ = (Index("ix_business_hours_shop_id", "shop_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     weekday: Mapped[int] = mapped_column(Integer, index=True)
@@ -132,9 +152,9 @@ class BusinessHours(Base):
     end_time: Mapped[Time] = mapped_column()
 
 
-class SpecialDate(Base):
+class SpecialDate(ShopMixin, Base):
     __tablename__ = "special_dates"
-    __table_args__ = (UniqueConstraint("date", name="special_dates_date_key"),)
+    __table_args__ = (UniqueConstraint("shop_id", "date", name="special_dates_shop_date_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date: Mapped[Date] = mapped_column(index=True)
@@ -144,8 +164,9 @@ class SpecialDate(Base):
     label: Mapped[str | None] = mapped_column(String(160))
 
 
-class BlockedSlot(Base):
+class BlockedSlot(ShopMixin, Base):
     __tablename__ = "blocked_slots"
+    __table_args__ = (Index("ix_blocked_slots_shop_id", "shop_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     date: Mapped[Date] = mapped_column(index=True)
@@ -163,12 +184,18 @@ class AppointmentStatus(str, enum.Enum):
     NO_SHOW = "NO_SHOW"
 
 
-class Appointment(Base):
+class Appointment(ShopMixin, Base):
     __tablename__ = "appointments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["customer_id", "shop_id"], ["users.id", "users.shop_id"], name="appointments_customer_shop_fkey"
+        ),
+        Index("ix_appointments_shop_date", "shop_id", "date"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    customer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
-    date: Mapped[Date] = mapped_column(index=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    date: Mapped[Date] = mapped_column()
     start_time: Mapped[Time] = mapped_column()
     end_time: Mapped[Time] = mapped_column()
     status: Mapped[AppointmentStatus] = mapped_column(Enum(AppointmentStatus, name="appointment_status"), default=AppointmentStatus.CONFIRMED)

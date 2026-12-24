@@ -29,10 +29,10 @@ AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 
 
 @router.get("/settings", response_model=SettingsResponse)
-async def get_settings(_: AdminUser, db: DbSession) -> BarbershopSettings:
-    settings = await db.get(BarbershopSettings, 1)
+async def get_settings(admin: AdminUser, db: DbSession) -> BarbershopSettings:
+    settings = await db.get(BarbershopSettings, admin.shop_id)
     if settings is None:
-        settings = BarbershopSettings(id=1)
+        settings = BarbershopSettings(shop_id=admin.shop_id)
         db.add(settings)
         await db.commit()
         await db.refresh(settings)
@@ -41,9 +41,9 @@ async def get_settings(_: AdminUser, db: DbSession) -> BarbershopSettings:
 
 @router.patch("/settings", response_model=SettingsResponse)
 async def update_settings(payload: SettingsUpdate, request: Request, admin: AdminUser, db: DbSession) -> BarbershopSettings:
-    settings = await db.get(BarbershopSettings, 1)
+    settings = await db.get(BarbershopSettings, admin.shop_id)
     if settings is None:
-        settings = BarbershopSettings(id=1)
+        settings = BarbershopSettings(shop_id=admin.shop_id)
         db.add(settings)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(settings, field, value)
@@ -51,7 +51,7 @@ async def update_settings(payload: SettingsUpdate, request: Request, admin: Admi
         raise HTTPException(status_code=422, detail="informe o início e o fim do almoço")
     if settings.lunch_start is not None and settings.lunch_start >= settings.lunch_end:
         raise HTTPException(status_code=422, detail="o início do almoço deve ser antes do fim")
-    record_audit(db, request, admin.id, "SETTINGS_UPDATED", "BarbershopSettings", "1", {"fields": list(payload.model_dump(exclude_unset=True))})
+    record_audit(db, request, admin.id, "SETTINGS_UPDATED", "BarbershopSettings", str(admin.shop_id), {"fields": list(payload.model_dump(exclude_unset=True))})
     await db.commit()
     await db.refresh(settings)
     return settings
