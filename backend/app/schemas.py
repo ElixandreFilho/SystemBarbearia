@@ -326,8 +326,16 @@ class AppointmentResponse(BaseModel):
 class AdminAppointmentResponse(AppointmentResponse):
     customer_name: str
     customer_avatar_id: UUID | None = None
+    customer_completed_count: int = 0
     service_names: list[str]
     possible_no_show: bool = False
+
+
+class CustomerSummaryResponse(BaseModel):
+    customer_id: UUID
+    customer_name: str
+    customer_avatar_id: UUID | None
+    customer_completed_count: int
 
 
 class PopularServiceResponse(BaseModel):
@@ -339,12 +347,9 @@ class PopularServiceResponse(BaseModel):
 class DailyBookingsResponse(BaseModel):
     date: date
     bookings: int
+    completed: int
     revenue_cents: int
-
-
-class HourlyBookingsResponse(BaseModel):
-    hour: int
-    bookings: int
+    received_cents: int
 
 
 class AdminDashboardResponse(BaseModel):
@@ -353,10 +358,11 @@ class AdminDashboardResponse(BaseModel):
     completed_appointments: int
     cancelled_appointments: int
     total_revenue_cents: int
+    received_cents: int
+    customers: int
     no_show_appointments: int
     popular_services: list[PopularServiceResponse]
     daily_bookings: list[DailyBookingsResponse]
-    hourly_bookings: list[HourlyBookingsResponse]
 
 
 class CancelAppointmentRequest(BaseModel):

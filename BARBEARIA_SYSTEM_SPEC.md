@@ -363,6 +363,8 @@ PATCH  /api/v1/admin/appointments/{id}
 PATCH  /api/v1/admin/appointments/{id}/cancel
 PATCH  /api/v1/admin/appointments/{id}/complete
 PATCH  /api/v1/admin/appointments/{id}/no-show
+GET    /api/v1/admin/reports/customers?from=&to=     # clientes do período, sem repetir
+GET    /api/v1/admin/reports/spreadsheet?from=&to=   # relatório em Excel
 
 Admin — horários e exceções
 GET    /api/v1/admin/business-hours

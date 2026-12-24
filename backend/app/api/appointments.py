@@ -7,7 +7,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import Integer, case, cast, delete, func, select
+from sqlalchemy import case, delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.audit import record_audit
@@ -129,9 +129,23 @@ def is_possible_no_show(appointment: Appointment, settings: BarbershopSettings) 
     return appointment.status == AppointmentStatus.CONFIRMED and end + grace <= datetime.now(zone)
 
 
+async def count_completed(db: DbSession, appointments: Iterable[Appointment]) -> dict[UUID, int]:
+    """Quantos atendimentos cada cliente já concluiu, em todo o histórico."""
+    rows = await db.execute(
+        select(Appointment.customer_id, func.count(Appointment.id))
+        .where(
+            Appointment.customer_id.in_({item.customer_id for item in appointments}),
+            Appointment.status == AppointmentStatus.COMPLETED,
+        )
+        .group_by(Appointment.customer_id)
+    )
+    return {customer_id: count for customer_id, count in rows}
+
+
 async def admin_responses(db: DbSession, appointments: Sequence[Appointment]) -> list[AdminAppointmentResponse]:
     settings = await load_shop_settings(db)
     customers = await load_customers(db, appointments)
+    completed = await count_completed(db, appointments)
     names = {
         appointment_id: [name for _, name in refs]
         for appointment_id, refs in (await load_service_refs(db, appointments)).items()
@@ -141,6 +155,7 @@ async def admin_responses(db: DbSession, appointments: Sequence[Appointment]) ->
             **base.model_dump(),
             customer_name=customers[item.customer_id].full_name if item.customer_id in customers else "Cliente removido",
             customer_avatar_id=customers[item.customer_id].avatar_id if item.customer_id in customers else None,
+            customer_completed_count=completed.get(item.customer_id, 0),
             service_names=names.get(item.id, []),
             possible_no_show=is_possible_no_show(item, settings),
         )
@@ -656,7 +671,10 @@ async def admin_dashboard(
     def revenue_of(column):
         return func.coalesce(func.sum(case((earns, column), else_=0)), 0)
 
-    total, confirmed, completed, cancelled, no_show, revenue = (
+    received = func.coalesce(
+        func.sum(case((Appointment.status == AppointmentStatus.COMPLETED, Appointment.total_price_cents), else_=0)), 0
+    )
+    total, confirmed, completed, cancelled, no_show, revenue, received_total, customers = (
         await db.execute(
             select(
                 func.count(case((not_cancelled, 1))),
@@ -665,6 +683,8 @@ async def admin_dashboard(
                 count_status(AppointmentStatus.CANCELLED),
                 count_status(AppointmentStatus.NO_SHOW),
                 revenue_of(Appointment.total_price_cents),
+                received,
+                func.count(distinct(case((not_cancelled, Appointment.customer_id)))),
             ).where(*period)
         )
     ).one()
@@ -679,14 +699,16 @@ async def admin_dashboard(
         .limit(5)
     )
     daily = await db.execute(
-        select(Appointment.date, func.count(Appointment.id), revenue_of(Appointment.total_price_cents))
+        select(
+            Appointment.date,
+            func.count(Appointment.id),
+            count_status(AppointmentStatus.COMPLETED),
+            revenue_of(Appointment.total_price_cents),
+            received,
+        )
         .where(not_cancelled, *period)
         .group_by(Appointment.date)
         .order_by(Appointment.date)
-    )
-    hour = cast(func.extract("hour", Appointment.start_time), Integer)
-    hourly = await db.execute(
-        select(hour, func.count(Appointment.id)).where(not_cancelled, *period).group_by(hour).order_by(hour)
     )
     return {
         "total_appointments": total,
@@ -695,13 +717,15 @@ async def admin_dashboard(
         "cancelled_appointments": cancelled,
         "no_show_appointments": no_show,
         "total_revenue_cents": revenue,
+        "received_cents": received_total,
+        "customers": customers,
         "popular_services": [
             {"name": name, "bookings": count, "revenue_cents": cents} for name, count, cents in popular
         ],
         "daily_bookings": [
-            {"date": day, "bookings": count, "revenue_cents": cents} for day, count, cents in daily
+            {"date": day, "bookings": count, "completed": done, "revenue_cents": cents, "received_cents": paid}
+            for day, count, done, cents, paid in daily
         ],
-        "hourly_bookings": [{"hour": start, "bookings": count} for start, count in hourly],
     }
 
 

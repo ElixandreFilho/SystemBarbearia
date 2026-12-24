@@ -5,6 +5,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.api.auth import router as auth_router
 from app.api.profile import router as profile_router
+from app.api.reports import router as reports_router
 from app.api.services import router as services_router
 from app.api.schedule import router as schedule_router
 from app.api.availability import router as availability_router
@@ -55,6 +56,7 @@ app.include_router(availability_router)
 app.include_router(appointments_router)
 app.include_router(admin_appointments_router)
 app.include_router(customers_router)
+app.include_router(reports_router)
 
 
 @app.get("/health", tags=["system"])

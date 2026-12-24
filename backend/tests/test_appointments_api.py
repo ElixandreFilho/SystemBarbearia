@@ -180,8 +180,28 @@ def test_list_filters_and_dashboard_period(api, admin, today, tomorrow):
     dashboard = api.client.get(f"{ADMIN}/dashboard", params=params, headers=admin).json()
     assert dashboard["total_revenue_cents"] == 4000
     assert dashboard["popular_services"] == [{"name": "Corte", "bookings": 1, "revenue_cents": 4000}]
-    assert dashboard["daily_bookings"] == [{"date": str(tomorrow), "bookings": 1, "revenue_cents": 4000}]
-    assert dashboard["hourly_bookings"] == [{"hour": 9, "bookings": 1}]
+    assert dashboard["daily_bookings"] == [
+        {"date": str(tomorrow), "bookings": 1, "completed": 0, "revenue_cents": 4000, "received_cents": 0}
+    ]
+    assert (dashboard["received_cents"], dashboard["customers"]) == (0, 1)
+
+
+def test_customer_counter_grows_only_with_completed_appointments(api, admin, today, tomorrow):
+    def counters():
+        listed = api.client.get(ADMIN, headers=admin).json()
+        return {(item["customer_name"], item["customer_completed_count"]) for item in listed}
+
+    ids = [admin_book(api, admin, tomorrow, start).json()["id"] for start in ("09:00", "10:00", "11:00")]
+    admin_book(api, admin, tomorrow, "15:00", "Bruno")
+    assert counters() == {("Ana", 0), ("Bruno", 0)}
+    api.sql("UPDATE appointments SET date = :day", day=today - timedelta(days=1))
+    assert api.client.patch(f"{ADMIN}/{ids[0]}/complete", headers=admin).status_code == 200
+    assert api.client.patch(f"{ADMIN}/{ids[1]}/complete", headers=admin).status_code == 200
+    assert api.client.patch(f"{ADMIN}/{ids[2]}/no-show", headers=admin).status_code == 200
+    assert counters() == {("Ana", 2), ("Bruno", 0)}
+    # O total é do histórico inteiro, mesmo quando a lista traz um só atendimento.
+    page = api.client.get(ADMIN, params={"limit": 1}, headers=admin).json()
+    assert [item["customer_completed_count"] for item in page] == [2]
 
 
 def test_booking_rules_follow_the_shop_settings(api, ana, admin, today):
