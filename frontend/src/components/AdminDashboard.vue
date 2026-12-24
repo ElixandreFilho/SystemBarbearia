@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
 import type { ApexOptions } from "apexcharts";
 import { useDisplay } from "vuetify";
 
-import { apiRequest } from "../services/api";
+import { apiRequest, downloadFile } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import {
   addDays,
@@ -14,12 +14,33 @@ import {
   parseDate,
   statusLabel,
 } from "../utils/format";
+import {
+  MONTHS,
+  daysIn,
+  newPeriod,
+  periodLabel,
+  rangeOf,
+  rangeQuery,
+  shiftPeriod,
+  shortDate,
+  type DateRange,
+  type Period,
+} from "../utils/period";
+import AppointmentHistory, {
+  type HistoryCustomer,
+  type HistoryView,
+} from "./AppointmentHistory.vue";
 import ColumnChart from "./ColumnChart.vue";
+import PeriodPicker from "./PeriodPicker.vue";
 
 // A biblioteca de gráficos é pesada e só esta tela precisa dela.
 const ApexChart = defineAsyncComponent(() => import("vue3-apexcharts"));
 
-const emit = defineEmits<{ error: [message: string]; openAgenda: [] }>();
+const emit = defineEmits<{
+  error: [message: string];
+  openAgenda: [];
+  openCustomer: [item: HistoryCustomer];
+}>();
 
 interface DashboardStats {
   total_appointments: number;
@@ -28,9 +49,15 @@ interface DashboardStats {
   cancelled_appointments: number;
   no_show_appointments: number;
   total_revenue_cents: number;
+  customers: number;
   popular_services: { name: string; bookings: number; revenue_cents: number }[];
-  daily_bookings: { date: string; bookings: number; revenue_cents: number }[];
-  hourly_bookings: { hour: number; bookings: number }[];
+  daily_bookings: {
+    date: string;
+    bookings: number;
+    completed: number;
+    revenue_cents: number;
+    received_cents: number;
+  }[];
 }
 
 interface UpcomingAppointment {
@@ -44,19 +71,13 @@ interface UpcomingAppointment {
   total_price_cents: number;
 }
 
-type Period = "today" | "7d" | "30d" | "all";
-const PERIODS: { value: Period; label: string; days: number }[] = [
-  { value: "today", label: "Hoje", days: 1 },
-  { value: "7d", label: "7 dias", days: 7 },
-  { value: "30d", label: "30 dias", days: 30 },
-  { value: "all", label: "Tudo", days: 0 },
-];
-
 const auth = useAuthStore();
 const { width } = useDisplay();
 const today = formatDate(new Date());
-const period = ref<Period>("30d");
-const loadedPeriod = ref<Period>("30d");
+const period = ref<Period>(newPeriod("month"));
+const loadedPeriod = ref<Period>(period.value);
+const trendRange = ref<DateRange | null>(null);
+const exporting = ref(false);
 const metric = ref<"revenue" | "bookings">("revenue");
 const loading = ref(true);
 const stats = ref<DashboardStats | null>(null);
@@ -65,17 +86,13 @@ const trendDays = ref<DashboardStats["daily_bookings"]>([]);
 const upcoming = ref<UpcomingAppointment[]>([]);
 const loads = ref(0);
 const narrow = computed(() => width.value < 600);
+const historyOpen = ref(false);
+const historyView = ref<HistoryView>("appointments");
 let requestId = 0;
 
-const daysOf = (value: Period) =>
-  PERIODS.find((item) => item.value === value)?.days ?? 0;
-
-/** `days` dias terminando `endOffset` dias atrás; zero dias significa todo o histórico. */
-function fetchStats(days: number, endOffset = 0) {
-  const to = addDays(today, -endOffset);
-  const query = days ? `?from=${addDays(to, 1 - days)}&to=${to}` : "";
+function fetchStats(range: DateRange | null) {
   return apiRequest<DashboardStats>(
-    `/admin/appointments/dashboard${query}`,
+    `/admin/appointments/dashboard?${rangeQuery(range)}`,
     {},
     auth.accessToken ?? undefined,
   );
@@ -84,19 +101,24 @@ function fetchStats(days: number, endOffset = 0) {
 async function loadStats() {
   const id = ++requestId;
   const selected = period.value;
-  const days = daysOf(selected);
+  const range = rangeOf(selected);
+  // Um dia só não forma uma evolução: o gráfico mostra a semana que termina nele.
+  const chartRange =
+    range && range.from === range.to
+      ? { from: addDays(range.to, -6), to: range.to }
+      : range;
   loading.value = true;
   try {
-    const [current, before, week] = await Promise.all([
-      fetchStats(days),
-      days ? fetchStats(days, days) : null,
-      // Um dia só não forma uma evolução: em "Hoje" o gráfico mostra a semana.
-      selected === "today" ? fetchStats(7) : null,
+    const [current, before, wider] = await Promise.all([
+      fetchStats(range),
+      range ? fetchStats(rangeOf(shiftPeriod(selected, -1))) : null,
+      chartRange === range ? null : fetchStats(chartRange),
     ]);
     if (id !== requestId) return;
     stats.value = current;
     previous.value = before;
-    trendDays.value = (week ?? current).daily_bookings;
+    trendDays.value = (wider ?? current).daily_bookings;
+    trendRange.value = chartRange;
     loadedPeriod.value = selected;
     loads.value += 1;
   } catch (error) {
@@ -108,6 +130,28 @@ async function loadStats() {
   } finally {
     if (id === requestId) loading.value = false;
   }
+}
+watch(period, loadStats);
+
+async function exportSpreadsheet() {
+  const range = rangeOf(period.value);
+  exporting.value = true;
+  try {
+    await downloadFile(
+      `/admin/reports/spreadsheet?${rangeQuery(range)}`,
+      `relatorio-${range ? `${range.from}-a-${range.to}` : "completo"}.xlsx`,
+      auth.accessToken ?? undefined,
+    );
+  } catch (error) {
+    emit("error", errorText(error, "Não foi possível gerar a planilha."));
+  } finally {
+    exporting.value = false;
+  }
+}
+
+function openHistory(view: HistoryView) {
+  historyView.value = view;
+  historyOpen.value = true;
 }
 
 async function loadUpcoming() {
@@ -220,47 +264,57 @@ const kpis = computed(() => {
   ];
 });
 const comparison = computed(() => {
-  const days = daysOf(loadedPeriod.value);
-  if (!days) return "Todo o histórico, incluindo horários futuros";
+  if (loadedPeriod.value.kind === "all")
+    return "Todo o histórico, incluindo horários futuros";
+  const before = periodLabel(shiftPeriod(loadedPeriod.value, -1)).toLowerCase();
   if (
     previous.value &&
     !previous.value.total_appointments &&
     !previous.value.cancelled_appointments
   )
-    return "Sem dados do período anterior para comparar";
-  return days === 1
-    ? "Comparado com ontem"
-    : `Comparado com os ${days} dias anteriores`;
+    return `Sem movimento em ${before} para comparar`;
+  return `Variação em relação a ${before}`;
 });
 
-/** Dias sem atendimento entram como zero; históricos longos viram meses. */
+/** Dias sem atendimento entram como zero; períodos longos viram meses. */
 const trend = computed(() => {
   const byDate = new Map(trendDays.value.map((item) => [item.date, item]));
-  const days = daysOf(loadedPeriod.value);
-  let first = addDays(today, 1 - Math.max(7, days));
-  let last = today;
-  if (!days) {
-    first = trendDays.value[0]?.date ?? first;
-    last = trendDays.value.at(-1)?.date ?? last;
-  }
+  const range = trendRange.value ?? {
+    from: trendDays.value[0]?.date ?? today,
+    to: trendDays.value.at(-1)?.date ?? today,
+  };
+  const monthly = daysIn(range) > 62;
+  const oneYear = range.from.slice(0, 4) === range.to.slice(0, 4);
   const points = new Map<
     string,
-    { label: string; bookings: number; revenue: number }
+    {
+      label: string;
+      name: string;
+      bookings: number;
+      completed: number;
+      revenue: number;
+      received: number;
+    }
   >();
-  const span =
-    (parseDate(last).getTime() - parseDate(first).getTime()) / 86_400_000;
-  const monthly = span > 92;
-  for (let date = first; date <= last; date = addDays(date, 1)) {
+  for (let date = range.from; date <= range.to; date = addDays(date, 1)) {
     const key = monthly ? date.slice(0, 7) : date;
+    const month = MONTHS[Number(date.slice(5, 7)) - 1];
     const point = points.get(key) ?? {
       label: monthly
-        ? `${date.slice(5, 7)}/${date.slice(0, 4)}`
-        : `${date.slice(8)}/${date.slice(5, 7)}`,
+        ? month.slice(0, 3).toLowerCase() +
+          (oneYear ? "" : `/${date.slice(2, 4)}`)
+        : shortDate(date),
+      name: monthly ? `${month} de ${date.slice(0, 4)}` : shortDate(date),
       bookings: 0,
+      completed: 0,
       revenue: 0,
+      received: 0,
     };
-    point.bookings += byDate.get(date)?.bookings ?? 0;
-    point.revenue += byDate.get(date)?.revenue_cents ?? 0;
+    const day = byDate.get(date);
+    point.bookings += day?.bookings ?? 0;
+    point.completed += day?.completed ?? 0;
+    point.revenue += day?.revenue_cents ?? 0;
+    point.received += day?.received_cents ?? 0;
     points.set(key, point);
   }
   return { monthly, points: [...points.values()] };
@@ -269,19 +323,51 @@ const trendTitle = computed(() => {
   const what = metric.value === "revenue" ? "Faturamento" : "Atendimentos";
   return `${what} por ${trend.value.monthly ? "mês" : "dia"}`;
 });
-const trendNote = computed(() => {
-  const days = daysOf(loadedPeriod.value);
-  return days ? `Últimos ${Math.max(7, days)} dias` : "Todo o histórico";
+const trendNote = computed(() =>
+  loadedPeriod.value.kind === "day" && trendRange.value
+    ? `7 dias até ${shortDate(trendRange.value.to)}`
+    : periodLabel(loadedPeriod.value),
+);
+/** Parte de baixo e de cima de cada coluna, na mesma ordem das cores. */
+const trendParts = computed(() =>
+  trend.value.points.map((point) =>
+    metric.value === "revenue"
+      ? [point.received, point.revenue - point.received]
+      : [point.completed, point.bookings - point.completed],
+  ),
+);
+const trendNames = computed(() =>
+  metric.value === "revenue"
+    ? ["Recebido", "Previsto"]
+    : ["Concluídos", "Marcados e faltas"],
+);
+const showMetric = (value: number) =>
+  metric.value === "revenue" ? formatMoney(value) : String(value);
+const trendSummary = computed(() => {
+  const [done, open] = [0, 1].map((part) =>
+    trendParts.value.reduce((sum, parts) => sum + parts[part], 0),
+  );
+  const totals = trendParts.value.map(([first, second]) => first + second);
+  const top = Math.max(0, ...totals);
+  return {
+    total: done + open,
+    parts: [done, open],
+    best: top
+      ? `${trend.value.points[totals.indexOf(top)].name}: ${showMetric(top)}`
+      : "",
+  };
 });
-const trendSeries = computed(() => [
-  {
-    name: metric.value === "revenue" ? "Faturamento" : "Atendimentos",
-    data: trend.value.points.map((point) =>
-      metric.value === "revenue" ? point.revenue / 100 : point.bookings,
+const trendSeries = computed(() =>
+  trendNames.value.map((name, part) => ({
+    name,
+    data: trendParts.value.map((parts) =>
+      metric.value === "revenue" ? parts[part] / 100 : parts[part],
     ),
-  },
-]);
+  })),
+);
 // O ApexCharts não resolve variáveis CSS: aqui as cores precisam ser hexadecimais.
+// Verde e azul são os mesmos de "Concluídos" e "Confirmados" no painel Situação.
+const TREND_COLORS = ["#2f9e78", "#5b8fd9"];
 const CHART_TEXT = "#aab4c4";
 const compactMoney = new Intl.NumberFormat("pt-BR", {
   notation: "compact",
@@ -291,7 +377,8 @@ const trendOptions = computed<ApexOptions>(() => {
   const money = metric.value === "revenue";
   return {
     chart: {
-      type: "area",
+      type: "bar",
+      stacked: true,
       toolbar: { show: false },
       zoom: { enabled: false },
       fontFamily: "Manrope, sans-serif",
@@ -299,27 +386,35 @@ const trendOptions = computed<ApexOptions>(() => {
         enabled: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       },
     },
-    colors: ["#6f9ede"],
-    dataLabels: { enabled: false },
-    stroke: { width: 2, curve: "monotoneCubic", lineCap: "round" },
-    fill: {
-      type: "solid",
-      opacity: 0.14,
+    colors: TREND_COLORS,
+    plotOptions: {
+      bar: {
+        columnWidth: trend.value.points.length > 12 ? "72%" : "46%",
+        borderRadius: narrow.value && trend.value.points.length > 12 ? 1 : 4,
+        borderRadiusApplication: "end",
+        borderRadiusWhenStacked: "last",
+      },
     },
-    markers: { size: 0, strokeColors: "#0b1734", hover: { size: 5 } },
+    legend: { show: false },
+    dataLabels: { enabled: false },
+    // Traço da cor do painel: separa as duas partes da coluna.
+    stroke: { width: 1, colors: ["#0b1734"] },
     grid: { borderColor: "#1c2d4d", padding: { left: 8, right: 8 } },
     xaxis: {
       categories: trend.value.points.map((point) => point.label),
-      tickAmount: Math.min(trend.value.points.length - 1, narrow.value ? 4 : 9),
       labels: {
         rotate: 0,
         hideOverlappingLabels: true,
+        // Com muitos dias, só alguns rótulos: todos juntos ficam ilegíveis.
+        formatter: (value) => {
+          const labels = trend.value.points.map((point) => point.label);
+          const step = Math.ceil(labels.length / (narrow.value ? 6 : 12));
+          return labels.indexOf(String(value)) % step ? "" : String(value);
+        },
         style: { colors: CHART_TEXT },
       },
       axisBorder: { show: false },
       axisTicks: { show: false },
-      crosshairs: { stroke: { color: "#5d8ac4", dashArray: 0 } },
-      tooltip: { enabled: false },
     },
     yaxis: {
       min: 0,
@@ -334,9 +429,15 @@ const trendOptions = computed<ApexOptions>(() => {
     },
     tooltip: {
       theme: "dark",
+      shared: true,
+      intersect: false,
+      x: {
+        formatter: (_, options) =>
+          trend.value.points[options?.dataPointIndex ?? 0]?.name ?? "",
+      },
       y: {
         formatter: (value) =>
-          money ? formatMoney(value * 100) : `${value} atendimento(s)`,
+          money ? formatMoney(value * 100) : String(value),
       },
     },
   };
@@ -390,17 +491,24 @@ const topServices = computed(() => {
     width: `${(item.bookings / max) * 100}%`,
   }));
 });
-const hours = computed(() => {
-  const items = stats.value?.hourly_bookings ?? [];
-  if (!items.length) return [];
-  const counts = new Map(items.map((item) => [item.hour, item.bookings]));
-  const first = items[0].hour;
-  return Array.from({ length: items.at(-1)!.hour - first + 1 }, (_, index) => ({
-    label: `${first + index}h`,
-    name: `${first + index} horas`,
-    value: counts.get(first + index) ?? 0,
-  }));
-});
+const historyLinks = computed(() => [
+  {
+    view: "appointments" as const,
+    icon: "mdi-calendar-text-outline",
+    label: "Agendamentos",
+    note: "Serviço, valor e situação",
+    count:
+      (stats.value?.total_appointments ?? 0) +
+      (stats.value?.cancelled_appointments ?? 0),
+  },
+  {
+    view: "customers" as const,
+    icon: "mdi-account-group-outline",
+    label: "Clientes",
+    note: "Lista de nomes, sem repetir",
+    count: stats.value?.customers ?? 0,
+  },
+]);
 const weekdays = computed(() => {
   const names = [
     "segunda",
@@ -424,12 +532,6 @@ const peakOf = (items: { name: string; value: number }[]) => {
   const top = Math.max(0, ...items.map((item) => item.value));
   return items.filter((item) => item.value === top && top > 0);
 };
-const hourNote = computed(() => {
-  const peak = peakOf(hours.value);
-  return peak.length === 1
-    ? `Pico às ${peak[0].name.replace(" horas", "h")}`
-    : "Início dos atendimentos";
-});
 const weekdayNote = computed(() => {
   const peak = peakOf(weekdays.value);
   return peak.length === 1
@@ -448,20 +550,14 @@ const dayLabel = (date: string) =>
   <div class="dashboard" :aria-busy="loading">
     <div class="dashboard-bar">
       <p>{{ comparison }}</p>
-      <div class="segmented" role="group" aria-label="Período">
-        <button
-          v-for="item in PERIODS"
-          :key="item.value"
-          type="button"
-          :aria-pressed="period === item.value"
-          @click="
-            period = item.value;
-            loadStats();
-          "
-        >
-          {{ item.label }}
-        </button>
-      </div>
+      <v-btn
+        class="secondary-button dashboard-export"
+        prepend-icon="mdi-microsoft-excel"
+        :loading="exporting"
+        @click="exportSpreadsheet"
+        >Exportar Planilha</v-btn
+      >
+      <PeriodPicker v-model="period" class="dashboard-period" />
     </div>
     <v-progress-linear
       class="dashboard-loading"
@@ -526,11 +622,33 @@ const dayLabel = (date: string) =>
               </button>
             </div>
           </header>
+          <div class="trend-summary">
+            <div>
+              <small>Total</small>
+              <strong>{{ showMetric(trendSummary.total) }}</strong>
+            </div>
+            <div v-for="(name, part) in trendNames" :key="name">
+              <small
+                ><i :style="{ background: TREND_COLORS[part] }" />{{
+                  name
+                }}</small
+              >
+              <strong>{{ showMetric(trendSummary.parts[part]) }}</strong>
+            </div>
+            <div v-if="trendSummary.best">
+              <small>{{ trend.monthly ? "Melhor mês" : "Melhor dia" }}</small>
+              <strong>{{ trendSummary.best }}</strong>
+            </div>
+          </div>
+          <p v-if="!trendSummary.total" class="panel-empty">
+            Nenhum movimento neste período.
+          </p>
           <!-- Ao atualizar opções, o ApexCharts perde o formato do eixo; a key recria o gráfico. -->
           <ApexChart
             :key="`${loads}-${metric}-${narrow}`"
-            type="area"
-            height="270"
+            v-if="trendSummary.total"
+            type="bar"
+            height="280"
             :options="trendOptions"
             :series="trendSeries"
           />
@@ -542,6 +660,8 @@ const dayLabel = (date: string) =>
                   <tr>
                     <th scope="col">{{ trend.monthly ? "Mês" : "Dia" }}</th>
                     <th scope="col">Atendimentos</th>
+                    <th scope="col">Recebido</th>
+                    <th scope="col">Previsto</th>
                     <th scope="col">Faturamento</th>
                   </tr>
                 </thead>
@@ -549,6 +669,8 @@ const dayLabel = (date: string) =>
                   <tr v-for="point in trend.points" :key="point.label">
                     <th scope="row">{{ point.label }}</th>
                     <td>{{ point.bookings }}</td>
+                    <td>{{ formatMoney(point.received) }}</td>
+                    <td>{{ formatMoney(point.revenue - point.received) }}</td>
                     <td>{{ formatMoney(point.revenue) }}</td>
                   </tr>
                 </tbody>
@@ -610,16 +732,37 @@ const dayLabel = (date: string) =>
 
         <section class="panel dashboard-third">
           <header class="panel-heading">
-            <span class="panel-icon"><v-icon icon="mdi-clock-outline" /></span>
+            <span class="panel-icon"
+              ><v-icon icon="mdi-clipboard-text-clock-outline"
+            /></span>
             <div>
-              <h2>Horários de pico</h2>
-              <p>{{ hourNote }}</p>
+              <h2>Histórico de atendimentos</h2>
+              <p>{{ periodLabel(loadedPeriod) }}</p>
             </div>
           </header>
-          <p v-if="!hours.length" class="panel-empty">
-            Nenhum atendimento no período.
-          </p>
-          <ColumnChart v-else :items="hours" />
+          <div class="history-shortcuts">
+            <button
+              v-for="item in historyLinks"
+              :key="item.view"
+              type="button"
+              aria-haspopup="dialog"
+              @click="openHistory(item.view)"
+            >
+              <v-icon :icon="item.icon" size="22" aria-hidden="true" />
+              <span
+                ><strong>{{ item.label }}</strong
+                ><small>{{ item.note }}</small></span
+              >
+              <b>{{ item.count }}</b>
+              <v-icon icon="mdi-chevron-right" size="20" aria-hidden="true" />
+            </button>
+          </div>
+          <AppointmentHistory
+            v-model="historyOpen"
+            :initial-period="loadedPeriod"
+            :initial-view="historyView"
+            @open-customer="emit('openCustomer', $event)"
+          />
         </section>
 
         <section class="panel dashboard-third">
@@ -700,6 +843,82 @@ const dayLabel = (date: string) =>
   margin: 0;
   color: #aab4c4;
   font-size: 0.85rem;
+}
+.dashboard-bar .dashboard-period {
+  width: 100%;
+}
+.dashboard-export .v-icon {
+  color: #6fcf9f;
+}
+.trend-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-bottom: 8px;
+}
+.trend-summary small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #aab4c4;
+  font-size: 0.76rem;
+}
+.trend-summary i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.trend-summary strong {
+  color: var(--color-paper);
+  font-size: 0.98rem;
+}
+.trend-summary div:first-child strong {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.history-shortcuts {
+  display: grid;
+  gap: 10px;
+}
+.history-shortcuts button {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(var(--color-steel-blue-rgb), 0.45);
+  border-radius: 10px;
+  background: rgba(var(--color-steel-blue-rgb), 0.12);
+  color: var(--color-paper);
+  cursor: pointer;
+  text-align: left;
+}
+.history-shortcuts button:hover {
+  background: rgba(var(--color-steel-blue-rgb), 0.26);
+}
+.history-shortcuts button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.history-shortcuts .v-icon {
+  flex: none;
+  color: #8fb4e6;
+}
+.history-shortcuts span {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.history-shortcuts strong {
+  font-size: 0.9rem;
+}
+.history-shortcuts small {
+  color: #aab4c4;
+  font-size: 0.76rem;
+}
+.history-shortcuts b {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
 }
 .dashboard-loading {
   margin: -8px 0;

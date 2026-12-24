@@ -61,7 +61,7 @@ async function send(path: string, options: RequestInit, accessToken?: string): P
   }
 }
 
-export async function apiRequest<T>(path: string, options: RequestInit = {}, accessToken?: string): Promise<T> {
+async function sendChecked(path: string, options: RequestInit, accessToken?: string): Promise<Response> {
   let response = await send(path, options, accessToken)
   // O token de acesso dura poucos minutos: renova uma vez e repete o pedido.
   if (response.status === 401 && accessToken && renewSession) {
@@ -73,6 +73,25 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, acc
     const body = await response.json().catch(() => ({}))
     throw new ApiError(response.status, formatApiDetail(body.detail))
   }
+  return response
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}, accessToken?: string): Promise<T> {
+  const response = await sendChecked(path, options, accessToken)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
+}
+
+/** Baixa um arquivo que exige login, o que um link comum não consegue fazer. */
+export async function downloadFile(path: string, fileName: string, accessToken?: string): Promise<void> {
+  const blob = await (await sendChecked(path, {}, accessToken)).blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.append(link)
+  link.click()
+  link.remove()
+  // O Safari ainda lê o endereço depois do clique.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

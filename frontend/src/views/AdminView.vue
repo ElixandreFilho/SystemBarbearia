@@ -1699,7 +1699,12 @@ async function saveShopSettings() {
 const personPreview = ref<Person | null>(null);
 
 /** O agendamento traz nome e foto; o contato é buscado ao abrir. */
-async function showAppointmentCustomer(appointment: AdminAppointment) {
+async function showAppointmentCustomer(
+  appointment: Pick<
+    AdminAppointment,
+    "customer_id" | "customer_name" | "customer_avatar_id"
+  >,
+) {
   const id = appointment.customer_id;
   personPreview.value = {
     id,
@@ -1821,6 +1826,7 @@ onMounted(async () => {
           <AdminDashboard
             @error="errorMessage = $event"
             @open-agenda="adminSection = 'appointments'"
+            @open-customer="showAppointmentCustomer"
           />
         </v-col>
 
