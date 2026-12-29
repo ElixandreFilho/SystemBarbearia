@@ -14,9 +14,9 @@ KNOWN_WEAK_SECRETS = {"development-only-change-me"}
 class Settings(BaseSettings):
     app_name: str = "Sistema Barbearia API"
     environment: str = "development"
-    database_url: str = "postgresql+asyncpg://barbearia:barbearia@localhost:5433/barbearia"
-    frontend_origin: str = "http://localhost:5173"
-    frontend_origins: str = "http://localhost:5173,http://localhost:5174"
+    database_url: str = "postgresql+asyncpg://barbearia:barbearia@localhost:5434/barbearia"
+    frontend_origin: str = "http://localhost:5180"
+    frontend_origins: str = "http://localhost:5180"
     barbershop_timezone: str = "America/Fortaleza"
     jwt_secret_key: str = ""
     jwt_access_token_expire_minutes: int = 15
@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     refresh_cookie_secure: bool = False
     resend_api_key: str | None = None
     resend_from_email: str = "Barbearia <noreply@example.com>"
-    app_base_url: str = "http://localhost:5173"
+    app_base_url: str = "http://localhost:5180"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
 

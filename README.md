@@ -13,10 +13,10 @@ docker compose up --build
 docker compose exec api alembic upgrade head
 ```
 
-O PostgreSQL só aceita conexões desta máquina (`127.0.0.1:5433`; mude com `DB_PORT` no `.env`).
+O PostgreSQL só aceita conexões desta máquina (`127.0.0.1:5434`; mude com `DB_PORT` no `.env`).
 
-API: <http://localhost:8000>
-Documentação: <http://localhost:8000/docs>
+API: <http://localhost:8010>
+Documentação: <http://localhost:8010/docs>
 
 ### Frontend
 
@@ -26,11 +26,11 @@ npm install
 npm run dev
 ```
 
-Frontend: <http://localhost:5173>
+Frontend: <http://localhost:5180>
 
 ### Barbearias e administradores
 
-Cada barbearia tem o próprio link (`http://localhost:5173/<barbearia>`) e só enxerga os próprios dados.
+Cada barbearia tem o próprio link (`http://localhost:5180/<barbearia>`) e só enxerga os próprios dados.
 A migração cria a primeira. Para criar o administrador dela ou outra barbearia já com o administrador:
 
 ```bash
@@ -40,7 +40,7 @@ docker compose exec -e PYTHONPATH=. api python scripts/create_admin.py --new-sho
 
 ### Dono do sistema
 
-Quem administra o sistema entra em `http://localhost:5173/sistema`, com um login próprio, fora das barbearias.
+Quem administra o sistema entra em `http://localhost:5180/sistema`, com um login próprio, fora das barbearias.
 Ali cria barbearias (com teste grátis de 14 dias e senha provisória do barbeiro), define preço e vencimento,
 suspende e reativa. O comando cria o login ou troca a senha dele, que é pedida na hora e não aparece na tela:
 
@@ -52,9 +52,9 @@ docker compose exec -e PYTHONPATH=. api python scripts/create_owner.py --name "N
 
 Com o celular na mesma rede Wi-Fi, troque `192.168.0.10` pelo IP do computador:
 
-1. Em `docker-compose.yml`, acrescente `http://192.168.0.10:5173` a `FRONTEND_ORIGINS` e recrie a API.
-2. Crie `frontend/.env.local` com `VITE_API_BASE_URL=http://192.168.0.10:8000/api/v1`.
-3. Rode `npm run dev:lan` e abra `http://192.168.0.10:5173` no celular.
+1. Em `docker-compose.yml`, acrescente `http://192.168.0.10:5180` a `FRONTEND_ORIGINS` e recrie a API.
+2. Crie `frontend/.env.local` com `VITE_API_BASE_URL=http://192.168.0.10:8010/api/v1`.
+3. Rode `npm run dev:lan` e abra `http://192.168.0.10:5180` no celular.
 
 ## Testes e verificações
 

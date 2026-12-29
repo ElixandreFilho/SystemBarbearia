@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     // Só nesta máquina. Para abrir no celular pela rede local use `npm run dev:lan`.
     host: 'localhost',
-    port: 5173,
+    port: 5180,
+    strictPort: true,
   },
 })
