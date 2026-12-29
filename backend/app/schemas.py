@@ -61,7 +61,7 @@ NULLABLE_PATCH_FIELDS = {
     "label",
     "current_password",
     "lunch_start",
-    "lunch_end",
+    "lunch_end", "reminder_message", "cancellation_message",
     "barber_email",
     "due_on",
     "monthly_price_cents",
@@ -181,6 +181,8 @@ class SettingsResponse(BaseModel):
     slot_granularity_minutes: int
     lunch_start: time | None
     lunch_end: time | None
+    reminder_message: str | None
+    cancellation_message: str | None
     updated_at: datetime
 
 
@@ -195,6 +197,10 @@ class ShopResponse(BaseModel):
     avatar_id: UUID | None = None
 
 
+# Texto em branco volta ao padrão.
+MessageText = Annotated[str | None, BeforeValidator(lambda value: value.strip() or None if isinstance(value, str) else value)]
+
+
 class SettingsUpdate(PatchModel):
     name: Annotated[str | None, BeforeValidator(collapse_spaces)] = Field(default=None, min_length=2, max_length=160)
     timezone: Annotated[str, AfterValidator(validate_timezone)] | None = Field(default=None, max_length=64)
@@ -205,6 +211,8 @@ class SettingsUpdate(PatchModel):
     slot_granularity_minutes: int | None = Field(default=None, ge=5, le=60)
     lunch_start: time | None = None
     lunch_end: time | None = None
+    reminder_message: MessageText = Field(default=None, max_length=600)
+    cancellation_message: MessageText = Field(default=None, max_length=600)
 
 
 class BusinessHoursItem(BaseModel):
@@ -223,6 +231,9 @@ class BusinessHoursResponse(BusinessHoursItem):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+
+
+MAX_SPECIAL_PERIOD_DAYS = 90
 
 
 class SpecialDateBase(BaseModel):
@@ -245,6 +256,21 @@ class SpecialDateBase(BaseModel):
 
 class SpecialDateCreate(SpecialDateBase):
     pass
+
+
+class SpecialPeriodCreate(SpecialDateBase):
+    """Mesma exceção em dias seguidos, de `date` até `end_date`, contando os dois."""
+
+    end_date: date
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "SpecialPeriodCreate":
+        days = (self.end_date - self.date).days + 1
+        if days < 1:
+            raise ValueError("a data final deve ser igual ou posterior à inicial")
+        if days > MAX_SPECIAL_PERIOD_DAYS:
+            raise ValueError(f"o período pode ter no máximo {MAX_SPECIAL_PERIOD_DAYS} dias")
+        return self
 
 
 class SpecialDateUpdate(PatchModel):

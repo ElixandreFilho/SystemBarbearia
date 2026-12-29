@@ -23,7 +23,13 @@ import ProfileForm from "../components/ProfileForm.vue";
 import TemporaryPasswordDialog, {
   type TemporaryAccess,
 } from "../components/TemporaryPasswordDialog.vue";
+import MessageSettings, {
+  type MessageTexts,
+} from "../components/MessageSettings.vue";
 import PhotoPicker from "../components/PhotoPicker.vue";
+import ScheduleConflictsDialog, {
+  type ConflictingAppointment,
+} from "../components/ScheduleConflictsDialog.vue";
 import UserAvatar from "../components/UserAvatar.vue";
 import WhatsAppLink from "../components/WhatsAppLink.vue";
 import {
@@ -36,11 +42,7 @@ import {
   parseDate,
   statusLabel,
 } from "../utils/format";
-import {
-  cancellationMessage,
-  reminderMessage,
-  temporaryPasswordMessage,
-} from "../utils/messages";
+import { bookingMessage, temporaryPasswordMessage } from "../utils/messages";
 import { formatPhone } from "../utils/phone";
 
 interface Service {
@@ -117,7 +119,7 @@ interface ReorderPreview {
   }[];
 }
 
-interface ShopSettings {
+interface ShopSettings extends MessageTexts {
   id: number;
   name: string;
   timezone: string;
@@ -231,8 +233,11 @@ const temporaryAccessMessage = computed(() =>
 );
 const savingException = ref(false);
 const exceptionMode = ref<"day" | "slot">("day");
+const scheduleConflicts = ref<ConflictingAppointment[]>([]);
+const conflictsOpen = ref(false);
 const specialDateForm = ref({
   date: formatDate(new Date()),
+  end_date: "",
   label: "",
   is_closed: true,
   custom_open_time: "",
@@ -1616,15 +1621,101 @@ async function saveBusinessHours() {
   }
 }
 
+interface SpecialPeriod extends SpecialDate {
+  end_date: string;
+}
+
+/** Dias seguidos com a mesma exceção aparecem juntos: o recesso é uma linha só. */
+const specialPeriods = computed(() => {
+  const periods: SpecialPeriod[] = [];
+  for (const item of specialDates.value) {
+    const last = periods[periods.length - 1];
+    if (
+      last &&
+      addDays(last.end_date, 1) === item.date &&
+      last.is_closed === item.is_closed &&
+      last.label === item.label &&
+      last.custom_open_time === item.custom_open_time &&
+      last.custom_close_time === item.custom_close_time
+    )
+      last.end_date = item.date;
+    else periods.push({ ...item, end_date: item.date });
+  }
+  return periods;
+});
+
+function periodLabel(item: { date: string; end_date: string }) {
+  return item.date === item.end_date
+    ? formatDateLabel(item.date)
+    : `${formatDateLabel(item.date)} a ${formatDateLabel(item.end_date)}`;
+}
+
+const conflictMessage = (appointment: ConflictingAppointment) =>
+  bookingMessage(
+    "cancellation",
+    shopSettings.value?.cancellation_message,
+    appointment,
+    shop.name,
+  );
+
+/** Clientes que continuam marcados em horários fechados. */
+async function loadConflicts() {
+  try {
+    scheduleConflicts.value = await apiRequest<ConflictingAppointment[]>(
+      "/admin/schedule-conflicts",
+      {},
+      token(),
+    );
+  } catch (error) {
+    errorMessage.value = errorText(
+      error,
+      "Não foi possível conferir os clientes já marcados.",
+    );
+  }
+}
+
+/** Abre a lista só quando a exceção recém-salva atinge alguém. */
+async function warnConflicts(from: string, to: string) {
+  await loadConflicts();
+  conflictsOpen.value = scheduleConflicts.value.some(
+    (item) => item.date >= from && item.date <= to,
+  );
+}
+
+function conflictsChanged() {
+  void loadConflicts();
+  void loadAppointments();
+}
+
+function messagesSaved(texts: MessageTexts) {
+  if (shopSettings.value)
+    shopSettings.value = {
+      ...shopSettings.value,
+      reminder_message: texts.reminder_message,
+      cancellation_message: texts.cancellation_message,
+    };
+  successMessage.value = "Mensagens atualizadas.";
+}
+
 async function createSpecialDate() {
+  const { date, end_date } = specialDateForm.value;
+  const end = end_date || date;
+  if (!date || end < date) {
+    errorMessage.value = date
+      ? "A data final deve ser igual ou posterior à inicial."
+      : "Informe a data.";
+    return;
+  }
+  errorMessage.value = "";
   savingException.value = true;
   try {
-    const saved = await apiRequest<SpecialDate>(
-      "/admin/special-dates",
+    const saved = await apiRequest<SpecialDate[]>(
+      "/admin/special-dates/period",
       {
         method: "POST",
         body: JSON.stringify({
-          date: specialDateForm.value.date,
+          date,
+          end_date: end,
           label: specialDateForm.value.label.trim() || undefined,
           is_closed: specialDateForm.value.is_closed,
           custom_open_time: specialDateForm.value.is_closed
@@ -1637,10 +1728,18 @@ async function createSpecialDate() {
       },
       token(),
     );
-    specialDates.value = [...specialDates.value, saved].sort((a, b) =>
-      a.date.localeCompare(b.date),
-    );
-    successMessage.value = "Data especial cadastrada.";
+    specialDates.value = [
+      ...specialDates.value.filter(
+        (item) => item.date < date || item.date > end,
+      ),
+      ...saved,
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    specialDateForm.value.end_date = "";
+    successMessage.value =
+      saved.length > 1
+        ? `Exceção cadastrada em ${saved.length} dias.`
+        : "Data especial cadastrada.";
+    await warnConflicts(date, end);
   } catch (error) {
     errorMessage.value = errorText(
       error,
@@ -1651,19 +1750,20 @@ async function createSpecialDate() {
   }
 }
 
-async function removeSpecialDate(item: SpecialDate) {
-  if (!window.confirm(`Remover a exceção de ${formatDateLabel(item.date)}?`))
+async function removeSpecialDate(item: SpecialPeriod) {
+  if (!window.confirm(`Remover a exceção de ${periodLabel(item)}?`))
     return;
   try {
     await apiRequest<void>(
-      `/admin/special-dates/${item.id}`,
+      `/admin/special-dates?from=${item.date}&to=${item.end_date}`,
       { method: "DELETE" },
       token(),
     );
     specialDates.value = specialDates.value.filter(
-      (entry) => entry.id !== item.id,
+      (entry) => entry.date < item.date || entry.date > item.end_date,
     );
     successMessage.value = "Data especial removida.";
+    await loadConflicts();
   } catch (error) {
     errorMessage.value = errorText(
       error,
@@ -1692,6 +1792,7 @@ async function createBlockedSlot() {
       `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`),
     );
     successMessage.value = "Bloqueio de horário cadastrado.";
+    await warnConflicts(saved.date, saved.date);
   } catch (error) {
     errorMessage.value = errorText(
       error,
@@ -1715,6 +1816,7 @@ async function removeBlockedSlot(item: BlockedSlot) {
       (entry) => entry.id !== item.id,
     );
     successMessage.value = "Bloqueio removido.";
+    await loadConflicts();
   } catch (error) {
     errorMessage.value = errorText(
       error,
@@ -1841,8 +1943,14 @@ function appointmentMessage(appointment: AdminAppointment) {
   const cancelled = appointment.status === "CANCELLED";
   if (appointment.date < formatDate(new Date())) return undefined;
   if (!cancelled && !isActive(appointment)) return undefined;
-  const message = cancelled ? cancellationMessage : reminderMessage;
-  return message(appointment, shop.name);
+  return cancelled
+    ? conflictMessage(appointment)
+    : bookingMessage(
+        "reminder",
+        shopSettings.value?.reminder_message,
+        appointment,
+        shop.name,
+      );
 }
 
 function appointmentWhatsapp(appointment: AdminAppointment) {
@@ -1854,6 +1962,10 @@ async function logout() {
   await auth.logout();
   await router.push("/login");
 }
+
+watch(adminSection, (section) => {
+  if (section === "exceptions") void loadConflicts();
+});
 
 watch(
   () => whatsapp.errorMessage,
@@ -3096,6 +3208,15 @@ onMounted(async () => {
           </v-col>
         </template>
 
+        <v-col v-if="adminSection === 'settings'" cols="12">
+          <MessageSettings
+            :texts="shopSettings"
+            :shop="shop.name"
+            @saved="messagesSaved"
+            @failed="errorMessage = $event"
+          />
+        </v-col>
+
         <template v-if="adminSection === 'exceptions'">
           <v-col cols="12" lg="8">
             <section class="panel">
@@ -3108,13 +3229,24 @@ onMounted(async () => {
                   <p>Datas e horários fora da rotina</p>
                 </div>
               </header>
+              <div v-if="scheduleConflicts.length" class="conflicts-alert">
+                <v-icon icon="mdi-account-alert-outline" aria-hidden="true" />
+                <span>{{
+                  scheduleConflicts.length === 1
+                    ? "1 cliente continua marcado em um horário fechado."
+                    : `${scheduleConflicts.length} clientes continuam marcados em horários fechados.`
+                }}</span>
+                <v-btn class="secondary-button" @click="conflictsOpen = true"
+                  >Ver clientes</v-btn
+                >
+              </div>
               <h3 class="panel-subtitle">Feriados e dias especiais</h3>
               <p v-if="!specialDates.length" class="panel-empty">
                 Nenhuma data especial cadastrada.
               </p>
               <div v-else class="panel-list">
                 <article
-                  v-for="item in specialDates"
+                  v-for="item in specialPeriods"
                   :key="item.id"
                   class="list-card"
                 >
@@ -3122,7 +3254,7 @@ onMounted(async () => {
                     ><v-icon icon="mdi-calendar-star" size="18"
                   /></span>
                   <div class="list-card-main">
-                    <strong>{{ formatDateLabel(item.date) }}</strong>
+                    <strong>{{ periodLabel(item) }}</strong>
                     <span>{{
                       [
                         item.label,
@@ -3138,7 +3270,7 @@ onMounted(async () => {
                     <button
                       class="icon-action"
                       type="button"
-                      :aria-label="`Remover data especial de ${formatDateLabel(item.date)}`"
+                      :aria-label="`Remover data especial de ${periodLabel(item)}`"
                       @click="removeSpecialDate(item)"
                     >
                       <v-icon icon="mdi-delete-outline" size="18" />
@@ -3190,7 +3322,7 @@ onMounted(async () => {
                 /></span>
                 <div>
                   <h2>Nova exceção</h2>
-                  <p>Feche um dia ou bloqueie um horário</p>
+                  <p>Feche um dia, um período ou só um horário</p>
                 </div>
               </header>
               <div
@@ -3214,21 +3346,34 @@ onMounted(async () => {
                 </button>
               </div>
               <div v-if="exceptionMode === 'day'" class="panel-fields">
-                <v-text-field
-                  v-model="specialDateForm.date"
-                  label="Data"
-                  type="date"
-                  variant="outlined"
-                />
+                <div class="panel-fields-row">
+                  <v-text-field
+                    v-model="specialDateForm.date"
+                    label="Do dia"
+                    type="date"
+                    variant="outlined"
+                  />
+                  <v-text-field
+                    v-model="specialDateForm.end_date"
+                    label="Até (opcional)"
+                    type="date"
+                    :min="specialDateForm.date"
+                    variant="outlined"
+                  />
+                </div>
+                <p class="panel-hint">
+                  Para um dia só, deixe o segundo campo vazio. A descrição
+                  aparece só para você.
+                </p>
                 <v-text-field
                   v-model="specialDateForm.label"
                   label="Descrição"
-                  placeholder="Feriado, evento ou horário especial"
+                  placeholder="Feriado, recesso ou evento"
                   variant="outlined"
                 />
                 <v-checkbox
                   v-model="specialDateForm.is_closed"
-                  label="Barbearia fechada nesta data"
+                  label="Barbearia fechada"
                   color="steel-blue"
                   hide-details
                 />
@@ -3291,6 +3436,13 @@ onMounted(async () => {
         </template>
       </v-row>
 
+      <ScheduleConflictsDialog
+        :open="conflictsOpen"
+        :appointments="scheduleConflicts"
+        :cancellation-message="conflictMessage"
+        @close="conflictsOpen = false"
+        @changed="conflictsChanged"
+      />
       <v-dialog
         :model-value="Boolean(pendingAction)"
         max-width="440"
@@ -3871,6 +4023,22 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.conflicts-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--text-danger);
+  border-radius: 9px;
+  color: var(--text-danger);
+  font-size: 0.88rem;
+}
+
+.conflicts-alert > span {
+  flex: 1 1 200px;
+}
+
 .admin-content {
   min-height: calc(100dvh - 64px);
   background: var(--paper);

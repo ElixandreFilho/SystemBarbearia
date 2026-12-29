@@ -176,6 +176,9 @@ class BarbershopSettings(ShopMixin, Base):
     # Ambos vazios: sem pausa para o almoço.
     lunch_start: Mapped[Time | None] = mapped_column(default=Time(12, 0), server_default="12:00")
     lunch_end: Mapped[Time | None] = mapped_column(default=Time(14, 0), server_default="14:00")
+    # Textos do WhatsApp escritos pelo barbeiro. Vazios: vale o texto padrão da tela.
+    reminder_message: Mapped[str | None] = mapped_column(Text)
+    cancellation_message: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 

@@ -313,3 +313,61 @@ def test_partial_slots_offer_only_the_free_time(api, ana, tomorrow):
     assert availability(api, ana, tomorrow, "Barba")["partial_slots"] == []
     assert book(api, ana, tomorrow, "09:30", "Barba").status_code == 409
     assert book(api, ana, tomorrow, "09:30", "Corte").status_code == 201
+
+
+def test_period_closes_every_day_and_lists_affected_customers(api, ana, admin, tomorrow):
+    schedule = "/api/v1/admin"
+    base = {"customer_id": api.customer("Ana"), "service_ids": [api.service("Corte")]}
+    after = tomorrow + timedelta(days=1)
+    for day, start in ((tomorrow, "09:00"), (tomorrow, "15:00"), (after, "09:00")):
+        assert api.client.post(ADMIN, json={**base, "date": str(day), "start_time": start}, headers=admin).status_code == 201
+
+    def conflicts():
+        response = api.client.get(f"{schedule}/schedule-conflicts", headers=admin)
+        assert response.status_code == 200, response.text
+        return [(item["date"], item["start_time"][:5]) for item in response.json()]
+
+    assert conflicts() == []
+    block = {"date": str(tomorrow), "start_time": "14:30", "end_time": "15:10"}
+    assert api.client.post(f"{schedule}/blocked-slots", json=block, headers=admin).status_code == 201
+    assert conflicts() == [(str(tomorrow), "15:00")]
+
+    # O dia já tinha outra exceção: o período a substitui.
+    short = {"date": str(tomorrow), "is_closed": False, "custom_open_time": "10:00", "custom_close_time": "19:00"}
+    assert api.client.post(f"{schedule}/special-dates", json=short, headers=admin).status_code == 201
+    assert len(conflicts()) == 2
+    end = tomorrow + timedelta(days=9)
+    period = {"date": str(tomorrow), "end_date": str(end), "is_closed": True, "label": "Recesso"}
+    created = api.client.post(f"{schedule}/special-dates/period", json=period, headers=admin)
+    assert created.status_code == 201, created.text
+    assert len(created.json()) == 10
+    assert conflicts() == [(str(tomorrow), "09:00"), (str(tomorrow), "15:00"), (str(after), "09:00")]
+    assert availability(api, ana, after, "Corte")["slots"] == []
+
+    first = api.client.get(f"{schedule}/schedule-conflicts", headers=admin).json()[0]
+    assert first["customer_name"] == "Ana"
+    cancelled = api.client.patch(f"{ADMIN}/{first['id']}/cancel", json={"reason": "Recesso"}, headers=admin)
+    assert cancelled.status_code == 200, cancelled.text
+    assert len(conflicts()) == 2
+
+    dates = {"from": str(after), "to": str(end)}
+    assert api.client.delete(f"{schedule}/special-dates", params=dates, headers=admin).status_code == 204
+    assert [row["date"] for row in api.client.get(f"{schedule}/special-dates", headers=admin).json()] == [str(tomorrow)]
+    assert api.client.get(f"{schedule}/schedule-conflicts", headers=ana).status_code == 403
+
+
+def test_period_limits(api, admin, tomorrow):
+    url = "/api/v1/admin/special-dates/period"
+    for end in (tomorrow - timedelta(days=1), tomorrow + timedelta(days=90)):
+        payload = {"date": str(tomorrow), "end_date": str(end), "is_closed": True}
+        assert api.client.post(url, json=payload, headers=admin).status_code == 422
+
+
+def test_barber_writes_the_whatsapp_messages(api, admin):
+    url = "/api/v1/admin/settings"
+    assert api.client.get(url, headers=admin).json()["reminder_message"] is None
+    saved = api.client.patch(url, json={"reminder_message": " Oi, {cliente}!\nTe espero. "}, headers=admin).json()
+    assert saved["reminder_message"] == "Oi, {cliente}!\nTe espero."
+    assert saved["cancellation_message"] is None
+    assert api.client.patch(url, json={"reminder_message": "  "}, headers=admin).json()["reminder_message"] is None
+    assert api.client.patch(url, json={"cancellation_message": "x" * 601}, headers=admin).status_code == 422

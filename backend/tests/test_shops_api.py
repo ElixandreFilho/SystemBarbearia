@@ -135,7 +135,7 @@ def test_admin_lists_only_show_the_own_shop(api, admins, tomorrow):
     special |= {"custom_open_time": "08:00", "custom_close_time": "18:00"}
     assert api.client.post(f"{ADMIN}/special-dates", json=special, headers=mine).status_code == 201
 
-    for path in ("appointments", "blocked-slots", "special-dates", "reports/customers", "customers/whatsapp"):
+    for path in ("appointments", "blocked-slots", "special-dates", "schedule-conflicts", "reports/customers", "customers/whatsapp"):
         response = api.client.get(f"{ADMIN}/{path}", headers=theirs)
         assert (response.status_code, response.json()) == (200, []), path
     people = api.client.get(f"{ADMIN}/customers", headers=theirs).json()
@@ -255,3 +255,14 @@ def test_own_database_refuses_mixing_shops(api, other, tomorrow):
 )
 def test_slug_from_name(name, slug):
     assert make_slug(name) == slug == make_slug(slug)
+
+
+def test_period_only_changes_the_own_shop(api, admins, tomorrow):
+    mine, theirs = admins
+    period = {"date": tomorrow.isoformat(), "end_date": tomorrow.isoformat(), "is_closed": True}
+    for headers in (mine, theirs, theirs):
+        assert api.client.post(f"{ADMIN}/special-dates/period", json=period, headers=headers).status_code == 201
+    interval = {"from": tomorrow.isoformat(), "to": tomorrow.isoformat()}
+    assert api.client.delete(f"{ADMIN}/special-dates", params=interval, headers=theirs).status_code == 204
+    assert api.client.get(f"{ADMIN}/special-dates", headers=theirs).json() == []
+    assert len(api.client.get(f"{ADMIN}/special-dates", headers=mine).json()) == 1
