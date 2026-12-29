@@ -12,7 +12,7 @@ import * as components from './vuetify-components'
 import App from './App.vue'
 import router from './router'
 import { apiRequest } from './services/api'
-import { lastShop, shopSlug } from './utils/shopLink'
+import { isOwnerArea, lastShop, shopSlug } from './utils/shopLink'
 import './styles/tokens.css'
 import './styles/design-tokens.css'
 import './styles/themes.css'
@@ -77,7 +77,12 @@ async function findShop(): Promise<string | null> {
   return lastShop() ?? (await apiRequest<{ slug: string }>('/shop').catch(() => null))?.slug ?? null
 }
 
-void findShop().then((slug) => {
+// À parte, para clientes e barbeiros não baixarem a área do dono.
+if (isOwnerArea) {
+  void import('./OwnerApp.vue').then(({ default: OwnerApp }) =>
+    createApp(OwnerApp).use(createPinia()).use(vuetify).mount('#app'),
+  )
+} else void findShop().then((slug) => {
   if (slug) location.replace(`/${slug}${location.pathname}${location.search}`)
   else createApp(App).use(createPinia()).use(vuetify).use(router).mount('#app')
 })

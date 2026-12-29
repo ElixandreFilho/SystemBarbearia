@@ -30,8 +30,14 @@ async def get_requested_shop(
 RequestedShop = Annotated[Shop | None, Depends(get_requested_shop)]
 
 
-async def get_shop(db: DbSession, shop: RequestedShop) -> Shop:
-    """Para rotas sem login. Sem endereço, só serve quando existe uma única barbearia."""
+def refuse_suspended(shop: Shop) -> None:
+    # Um código só para isto: a tela mostra o aviso sem encerrar a sessão, que volta a valer ao reativar.
+    if shop.suspended_at is not None:
+        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="agenda temporariamente indisponível")
+
+
+async def get_any_shop(db: DbSession, shop: RequestedShop) -> Shop:
+    """Inclui as suspensas. Sem endereço, só serve quando existe uma única barbearia."""
     if shop is None:
         shops = list(await db.scalars(select(Shop).limit(2)))
         if len(shops) != 1:
@@ -41,6 +47,13 @@ async def get_shop(db: DbSession, shop: RequestedShop) -> Shop:
     return shop
 
 
+async def get_shop(shop: Annotated[Shop, Depends(get_any_shop)]) -> Shop:
+    """Para rotas sem login."""
+    refuse_suspended(shop)
+    return shop
+
+
+AnyShop = Annotated[Shop, Depends(get_any_shop)]
 CurrentShop = Annotated[Shop, Depends(get_shop)]
 
 
@@ -62,6 +75,7 @@ async def get_current_user(
     )
     if user is None or (shop is not None and user.shop_id != shop.id):
         raise unauthorized
+    refuse_suspended(shop or await db.get_one(Shop, user.shop_id))
     enter_shop(db, user.shop_id)
     return user
 
@@ -75,7 +89,7 @@ async def get_visitor_or_user(
     """Consulta aberta: sem login devolve None e conta no limite por IP. Token inválido continua sendo recusado."""
     if credentials is None:
         public_schedule_by_ip.acquire(client_ip(request))
-        await get_shop(db, shop)
+        await get_shop(await get_any_shop(db, shop))
         return None
     return await get_current_user(credentials, db, shop)
 

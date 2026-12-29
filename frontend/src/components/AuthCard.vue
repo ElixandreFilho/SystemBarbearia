@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useShopStore } from "../stores/shop";
 import ThemeToggle from "./ThemeToggle.vue";
+import UserAvatar from "./UserAvatar.vue";
 
 /** Moldura única de entrar, criar conta e recuperar senha. */
 withDefaults(
@@ -8,10 +9,12 @@ withDefaults(
     title: string;
     subtitle: string;
     icon?: string;
+    /** Padrão: o nome da barbearia. */
+    brand?: string;
     error?: string;
     success?: string;
   }>(),
-  { icon: "mdi-content-cut", error: "", success: "" },
+  { icon: "mdi-content-cut", brand: "", error: "", success: "" },
 );
 const shop = useShopStore();
 </script>
@@ -21,10 +24,16 @@ const shop = useShopStore();
     <section class="auth-card">
       <ThemeToggle class="auth-theme" />
       <header class="auth-brand">
-        <span class="auth-icon" aria-hidden="true"
+        <UserAvatar
+          v-if="!brand && !shop.missing && shop.avatarId"
+          class="auth-icon auth-photo"
+          :name="shop.name"
+          :avatar-id="shop.avatarId"
+        />
+        <span v-else class="auth-icon" aria-hidden="true"
           ><v-icon :icon="icon"
         /></span>
-        <p class="auth-shop">{{ shop.name }}</p>
+        <p class="auth-shop">{{ brand || shop.name }}</p>
         <h1>{{ title }}</h1>
         <p>{{ subtitle }}</p>
       </header>
@@ -92,6 +101,12 @@ const shop = useShopStore();
   border-radius: 10px;
   background: var(--color-action);
   color: var(--on-action);
+}
+.auth-photo {
+  width: 76px;
+  height: 76px;
+  border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
+  border-radius: 50%;
 }
 .auth-brand h1 {
   margin: 6px 0 0;

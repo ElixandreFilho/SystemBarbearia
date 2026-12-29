@@ -27,6 +27,12 @@ const FIELD_LABELS: Record<string, string> = {
   date: 'data',
   start_time: 'horário inicial',
   end_time: 'horário final',
+  slug: 'link',
+  barber_name: 'responsável',
+  barber_phone: 'WhatsApp',
+  barber_email: 'e-mail',
+  monthly_price_cents: 'valor mensal',
+  due_on: 'data',
 }
 
 function describeValidationItem(item: unknown): string {
@@ -45,6 +51,9 @@ function formatApiDetail(detail: unknown): string {
   else if (detail && typeof detail === 'object' && 'message' in detail) message = String(detail.message)
   return message.charAt(0).toUpperCase() + message.slice(1)
 }
+
+/** Avisa a store da barbearia, em qualquer pedido, que o acesso foi suspenso. */
+export const SHOP_SUSPENDED_EVENT = 'shop-suspended'
 
 type SessionRenewer = () => Promise<string | null>
 let renewSession: SessionRenewer | null = null
@@ -74,6 +83,7 @@ async function sendChecked(path: string, options: RequestInit, accessToken?: str
     if (!renewed) throw new ApiError(401, 'Sua sessão expirou. Entre novamente.')
     response = await send(path, options, renewed)
   }
+  if (response.status === 423) window.dispatchEvent(new Event(SHOP_SUSPENDED_EVENT))
   if (!response.ok) {
     const body = await response.json().catch(() => ({}))
     throw new ApiError(response.status, formatApiDetail(body.detail))
@@ -85,6 +95,14 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}, acc
   const response = await sendChecked(path, options, accessToken)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
+}
+
+/** Envia a foto nova ou, com nulo, remove a atual. */
+export function sendPhoto<T>(path: string, photo: Blob | null, accessToken?: string): Promise<T> {
+  const options: RequestInit = photo
+    ? { method: 'PUT', body: photo, headers: { 'Content-Type': photo.type } }
+    : { method: 'DELETE' }
+  return apiRequest<T>(path, options, accessToken)
 }
 
 /** Baixa um arquivo que exige login, o que um link comum não consegue fazer. */

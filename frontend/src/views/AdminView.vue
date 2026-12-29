@@ -10,7 +10,7 @@ import {
 import { useRouter } from "vue-router";
 import { useDisplay } from "vuetify";
 
-import { apiRequest } from "../services/api";
+import { apiRequest, sendPhoto } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import { useShopStore } from "../stores/shop";
 import { useWhatsappStore } from "../stores/whatsapp";
@@ -23,6 +23,7 @@ import ProfileForm from "../components/ProfileForm.vue";
 import TemporaryPasswordDialog, {
   type TemporaryAccess,
 } from "../components/TemporaryPasswordDialog.vue";
+import PhotoPicker from "../components/PhotoPicker.vue";
 import UserAvatar from "../components/UserAvatar.vue";
 import WhatsAppLink from "../components/WhatsAppLink.vue";
 import {
@@ -35,7 +36,11 @@ import {
   parseDate,
   statusLabel,
 } from "../utils/format";
-import { cancellationMessage, reminderMessage } from "../utils/messages";
+import {
+  cancellationMessage,
+  reminderMessage,
+  temporaryPasswordMessage,
+} from "../utils/messages";
 import { formatPhone } from "../utils/phone";
 
 interface Service {
@@ -199,6 +204,14 @@ const hasMoreCustomers = ref(false);
 const customerPanelRef = ref<HTMLElement | null>(null);
 const servicePanelRef = ref<HTMLElement | null>(null);
 const customerFormKey = ref(0);
+/** Vai para o servidor só ao salvar; indefinida quando não mudou. */
+const customerPhoto = ref<Blob | null>();
+const customerAvatarId = computed(
+  () =>
+    customers.value.find((item) => item.id === customerForm.value.id)
+      ?.avatar_id,
+);
+const savingShopPhoto = ref(false);
 const customerForm = ref({
   id: "",
   full_name: "",
@@ -207,6 +220,15 @@ const customerForm = ref({
   email: "",
 });
 const temporaryAccess = ref<TemporaryAccess | null>(null);
+const temporaryAccessMessage = computed(() =>
+  temporaryAccess.value
+    ? temporaryPasswordMessage(
+        temporaryAccess.value.full_name,
+        temporaryAccess.value.password,
+        shop.name,
+      )
+    : "",
+);
 const savingException = ref(false);
 const exceptionMode = ref<"day" | "slot">("day");
 const specialDateForm = ref({
@@ -750,6 +772,7 @@ function editService(service: Service) {
 }
 
 function resetCustomerForm() {
+  customerPhoto.value = undefined;
   // Remonta os campos para não sobrar aviso de "obrigatório" no formulário limpo.
   customerFormKey.value += 1;
   customerForm.value = {
@@ -762,6 +785,7 @@ function resetCustomerForm() {
 }
 
 function editCustomer(customer: Customer) {
+  customerPhoto.value = undefined;
   customerForm.value = {
     id: customer.id,
     full_name: customer.full_name,
@@ -808,6 +832,43 @@ watch(customerSearch, () => {
 });
 onBeforeUnmount(() => clearTimeout(customerSearchTimer));
 
+/** Os dados já foram salvos: uma falha aqui não desfaz o cadastro, só avisa. */
+async function saveCustomerPhoto(id: string) {
+  if (customerPhoto.value === undefined) return;
+  try {
+    const saved = await sendPhoto<Customer>(
+      `/admin/customers/${id}/avatar`,
+      customerPhoto.value,
+      token(),
+    );
+    customers.value = customers.value.map((customer) =>
+      customer.id === id ? saved : customer,
+    );
+  } catch (error) {
+    errorMessage.value = `Os dados foram salvos, mas a foto não. ${errorText(error, "")}`;
+  }
+}
+
+async function saveShopPhoto(photo: Blob | null | undefined) {
+  if (photo === undefined) return;
+  savingShopPhoto.value = true;
+  try {
+    const { avatar_id } = await sendPhoto<{ avatar_id: string | null }>(
+      "/admin/shop/avatar",
+      photo,
+      token(),
+    );
+    shop.setPhoto(avatar_id);
+    successMessage.value = photo
+      ? "Foto da barbearia atualizada."
+      : "Foto da barbearia removida.";
+  } catch (error) {
+    errorMessage.value = errorText(error, "Não foi possível salvar a foto.");
+  } finally {
+    savingShopPhoto.value = false;
+  }
+}
+
 async function saveCustomer() {
   errorMessage.value = "";
   if (!customerForm.value.full_name.trim()) {
@@ -836,13 +897,15 @@ async function saveCustomer() {
       customers.value = customers.value.map((customer) =>
         customer.id === saved.id ? saved : customer,
       );
-      successMessage.value = "Cliente atualizado.";
+      await saveCustomerPhoto(saved.id);
+      if (!errorMessage.value) successMessage.value = "Cliente atualizado.";
     } else {
       const created = await apiRequest<{
         customer: Customer;
         temporary_password: string;
       }>("/admin/customers", { method: "POST", body }, token());
       customers.value = [created.customer, ...customers.value];
+      await saveCustomerPhoto(created.customer.id);
       showTemporaryPassword(created.customer, created.temporary_password);
     }
     resetCustomerForm();
@@ -1824,6 +1887,12 @@ onMounted(async () => {
 
       <nav class="admin-navigation" aria-label="Navegação administrativa">
         <div class="admin-brand">
+          <UserAvatar
+            v-if="shop.avatarId"
+            class="admin-brand-photo"
+            :name="shop.name"
+            :avatar-id="shop.avatarId"
+          />
           <strong>{{ shop.name }}</strong>
           <span>Sistema de Gestão</span>
         </div>
@@ -2862,6 +2931,13 @@ onMounted(async () => {
                 </div>
               </header>
               <div :key="customerFormKey" class="panel-fields">
+                <PhotoPicker
+                  v-model="customerPhoto"
+                  :name="customerForm.full_name"
+                  :avatar-id="customerAvatarId"
+                  label="foto do cliente"
+                  @failed="errorMessage = $event"
+                />
                 <v-text-field
                   v-model="customerForm.full_name"
                   label="Nome completo"
@@ -2954,6 +3030,18 @@ onMounted(async () => {
                 </div>
               </header>
               <div class="panel-fields">
+                <PhotoPicker
+                  :name="shop.name"
+                  :avatar-id="shop.avatarId"
+                  label="foto da barbearia"
+                  :loading="savingShopPhoto"
+                  @update:model-value="saveShopPhoto"
+                  @failed="errorMessage = $event"
+                />
+                <p class="panel-hint">
+                  A foto ou logomarca aparece para os clientes na agenda e no
+                  login. É salva assim que você escolhe.
+                </p>
                 <v-text-field
                   v-model="settingsForm.name"
                   label="Nome da barbearia"
@@ -3765,8 +3853,19 @@ onMounted(async () => {
       <PersonDialog :person="personPreview" @close="personPreview = null" />
       <TemporaryPasswordDialog
         :access="temporaryAccess"
+        person="o cliente"
+        :url="whatsapp.url(temporaryAccess?.phone, temporaryAccessMessage)"
         @close="temporaryAccess = null"
-      />
+      >
+        <WhatsAppLink
+          v-if="temporaryAccess"
+          class="temporary-password-retry"
+          retry
+          :phone="temporaryAccess.phone"
+          :name="temporaryAccess.full_name"
+          :message="temporaryAccessMessage"
+        />
+      </TemporaryPasswordDialog>
     </v-container>
   </main>
 </template>
@@ -4509,6 +4608,14 @@ onMounted(async () => {
     order: -1;
     overflow-wrap: anywhere;
   }
+  .admin-brand-photo {
+    display: block;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 12px;
+    border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
+    border-radius: 50%;
+  }
   .admin-brand strong {
     display: block;
     color: var(--color-paper);
@@ -4832,6 +4939,9 @@ onMounted(async () => {
   margin: 0;
   color: var(--text-muted);
   font-size: 0.82rem;
+}
+.temporary-password-retry {
+  justify-self: center;
 }
 .detail-whatsapp {
   margin-top: 14px;

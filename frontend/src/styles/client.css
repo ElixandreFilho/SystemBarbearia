@@ -25,6 +25,7 @@
 
 .client-intro > div {
   min-width: 0;
+  flex: 1;
 }
 
 .client-intro h1 {

@@ -1,22 +1,15 @@
-from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
-from starlette.concurrency import run_in_threadpool
 
-from app.accounts import (
-    TEMPORARY_PASSWORD_DURATION,
-    find_conflict,
-    new_temporary_password,
-    normalize_email,
-    normalize_phone,
-)
+from app.accounts import find_conflict, normalize_email, normalize_phone
 from app.dependencies import DbSession, require_role
 from app.audit import record_audit
-from app.models import PasswordResetToken, User, UserRole
+from app.models import Avatar, User, UserRole
+from app.photos import read_photo, set_photo
 from app.schemas import (
     CustomerCreate,
     CustomerCreatedResponse,
@@ -25,8 +18,8 @@ from app.schemas import (
     UserResponse,
     WhatsappChoice,
 )
-from app.security import hash_password
 from app.sessions import revoke_sessions
+from app.temporary_access import replace_password, set_temporary_password
 
 router = APIRouter(prefix="/api/v1/admin/customers", tags=["admin-customers"])
 AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
@@ -60,16 +53,6 @@ async def ensure_available(db: DbSession, payload: CustomerCreate | CustomerUpda
     )
     if conflict:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"este {conflict} já está em outro cadastro")
-
-
-async def set_temporary_password(user: User) -> TemporaryPasswordResponse:
-    password = new_temporary_password()
-    expires_at = datetime.now(UTC) + TEMPORARY_PASSWORD_DURATION
-    user.password_hash = await run_in_threadpool(hash_password, password)
-    user.temporary_password_expires_at = expires_at
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    return TemporaryPasswordResponse(temporary_password=password, expires_at=expires_at)
 
 
 @router.post("", response_model=CustomerCreatedResponse, status_code=status.HTTP_201_CREATED)
@@ -111,14 +94,7 @@ async def generate_temporary_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="cliente não encontrado")
     if not customer.is_active:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="este cadastro está desativado")
-    access = await set_temporary_password(customer)
-    # Links e trocas de senha pendentes também deixam de valer.
-    await db.execute(
-        update(PasswordResetToken)
-        .where(PasswordResetToken.user_id == customer.id, PasswordResetToken.used_at.is_(None))
-        .values(used_at=datetime.now(UTC))
-    )
-    await revoke_sessions(db, customer.id)
+    access = await replace_password(db, customer)
     record_audit(db, request, admin.id, "CUSTOMER_PASSWORD_RESET", "User", str(customer.id))
     await db.commit()
     response.headers["Cache-Control"] = "no-store"
@@ -175,6 +151,29 @@ async def update_customer(customer_id: UUID, payload: CustomerUpdate, request: R
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="dados já cadastrados") from exc
     await db.refresh(customer)
     return customer
+
+
+async def change_photo(
+    db: DbSession, request: Request, admin: User, customer_id: UUID, photo: Avatar | None
+) -> User:
+    customer = await db.scalar(select(User).where(User.id == customer_id, User.role == UserRole.CUSTOMER))
+    if customer is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="cliente não encontrado")
+    await set_photo(db, customer, photo)
+    record_audit(db, request, admin.id, "CUSTOMER_PHOTO_CHANGED", "User", str(customer.id))
+    await db.commit()
+    await db.refresh(customer)
+    return customer
+
+
+@router.put("/{customer_id}/avatar", response_model=UserResponse)
+async def save_customer_photo(customer_id: UUID, request: Request, admin: AdminUser, db: DbSession) -> User:
+    return await change_photo(db, request, admin, customer_id, await read_photo(request))
+
+
+@router.delete("/{customer_id}/avatar", response_model=UserResponse)
+async def remove_customer_photo(customer_id: UUID, request: Request, admin: AdminUser, db: DbSession) -> User:
+    return await change_photo(db, request, admin, customer_id, None)
 
 
 @router.delete("/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import AppToast from "../components/AppToast.vue";
 import SchedulePanel from "../components/SchedulePanel.vue";
 import ServicesPanel from "../components/ServicesPanel.vue";
+import ShopPhoto from "../components/ShopPhoto.vue";
 import { useAutoDismiss } from "../composables/useAutoDismiss";
 import { useBooking } from "../composables/useBooking";
 import { ApiError, apiRequest } from "../services/api";
@@ -321,6 +322,7 @@ onMounted(loadAppointments);
     />
     <div class="client-container">
       <header class="client-intro">
+        <ShopPhoto />
         <div>
           <h1>Olá, {{ auth.user?.full_name.split(" ")[0] }}</h1>
           <p>Escolha seu próximo horário na barbearia.</p>

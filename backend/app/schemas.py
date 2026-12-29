@@ -1,6 +1,6 @@
 import re
 from datetime import date, datetime, time
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -8,6 +8,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 
 from app.accounts import normalize_phone
 from app.models import UserRole
+from app.shops import make_slug
 
 
 def blank_to_none(value: object) -> object:
@@ -61,6 +62,9 @@ NULLABLE_PATCH_FIELDS = {
     "current_password",
     "lunch_start",
     "lunch_end",
+    "barber_email",
+    "due_on",
+    "monthly_price_cents",
 }
 
 
@@ -180,9 +184,15 @@ class SettingsResponse(BaseModel):
     updated_at: datetime
 
 
+class PhotoResponse(BaseModel):
+    avatar_id: UUID | None
+
+
 class ShopResponse(BaseModel):
     slug: str
     name: str
+    suspended: bool = False
+    avatar_id: UUID | None = None
 
 
 class SettingsUpdate(PatchModel):
@@ -427,3 +437,84 @@ class CustomerUpdate(PatchModel):
     email: OptionalEmail = None
     phone: OptionalPhone = None
     is_active: bool | None = None
+
+
+class OwnerLoginRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class OwnerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+    email: str
+
+
+class OwnerAuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    owner: OwnerResponse
+
+
+def validate_slug(value: str) -> str:
+    slug = value.lower()
+    if make_slug(slug) != slug:
+        raise ValueError("o link deve ter de 3 a 60 letras sem acento, números ou hífens, e não pode ser uma palavra reservada")
+    return slug
+
+
+ShopName = Annotated[str, BeforeValidator(collapse_spaces), Field(min_length=2, max_length=160)]
+PersonName = Annotated[str, BeforeValidator(collapse_spaces), Field(min_length=2, max_length=120)]
+OptionalSlug = Annotated[Annotated[str, AfterValidator(validate_slug)] | None, BeforeValidator(blank_to_none)]
+MonthlyPrice = Annotated[int, Field(ge=0, le=100_000_00)]
+
+
+class ShopAccountCreate(BaseModel):
+    name: ShopName
+    slug: OptionalSlug = None
+    barber_name: PersonName
+    barber_phone: RequiredPhone
+    barber_email: OptionalEmail = None
+    monthly_price_cents: MonthlyPrice | None = None
+    due_on: date | None = None
+
+
+class ShopAccountUpdate(PatchModel):
+    """O link não muda depois de criado: os clientes já o receberam."""
+
+    name: ShopName | None = None
+    barber_name: PersonName | None = None
+    barber_phone: OptionalPhone = None
+    barber_email: OptionalEmail = None
+    on_trial: bool | None = None
+    monthly_price_cents: MonthlyPrice | None = None
+    due_on: date | None = None
+
+
+class ShopBarberResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    full_name: str
+    phone: str | None
+    email: str | None
+
+
+class ShopAccountResponse(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    status: Literal["TRIAL", "ACTIVE", "SUSPENDED"]
+    on_trial: bool
+    due_on: date | None
+    monthly_price_cents: int | None
+    created_at: datetime
+    barber: ShopBarberResponse | None
+    bookings_this_month: int
+    avatar_id: UUID | None
+
+
+class ShopAccountCreatedResponse(BaseModel):
+    shop: ShopAccountResponse
+    temporary_password: str
+    expires_at: datetime

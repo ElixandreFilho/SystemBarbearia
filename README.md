@@ -38,6 +38,16 @@ docker compose exec -e PYTHONPATH=. api python scripts/create_admin.py --name "N
 docker compose exec -e PYTHONPATH=. api python scripts/create_admin.py --new-shop "Navalha de Ouro" --name "Nome" --email nome@exemplo.com --password "senha"
 ```
 
+### Dono do sistema
+
+Quem administra o sistema entra em `http://localhost:5173/sistema`, com um login próprio, fora das barbearias.
+Ali cria barbearias (com teste grátis de 14 dias e senha provisória do barbeiro), define preço e vencimento,
+suspende e reativa. O comando cria o login ou troca a senha dele, que é pedida na hora e não aparece na tela:
+
+```bash
+docker compose exec -e PYTHONPATH=. api python scripts/create_owner.py --name "Nome" --email nome@exemplo.com
+```
+
 #### Testar no celular
 
 Com o celular na mesma rede Wi-Fi, troque `192.168.0.10` pelo IP do computador:

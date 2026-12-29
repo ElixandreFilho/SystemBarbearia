@@ -9,6 +9,7 @@ import UserAvatar from "./components/UserAvatar.vue";
 import { useAuthStore } from "./stores/auth";
 import { useShopStore } from "./stores/shop";
 import { useThemeStore } from "./stores/theme";
+import { shopUrl } from "./utils/shopLink";
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -30,6 +31,14 @@ watch(
   { immediate: true },
 );
 
+// Ao ser reativada, recomeça pela entrada, que recupera a sessão de quem já tinha entrado.
+watch(
+  () => shop.suspended,
+  (suspended) => {
+    if (!suspended) location.assign(`${shopUrl}/`);
+  },
+);
+
 // Sessão encerrada pelo servidor: volta ao login em vez de deixar a tela quebrada.
 watch(
   () => auth.user,
@@ -43,11 +52,22 @@ watch(
 <template>
   <v-app>
     <v-app-bar
-      v-if="!shop.missing && (auth.user || route.path === '/')"
+      v-if="
+        !shop.missing &&
+        !shop.suspended &&
+        (auth.user || route.path === '/')
+      "
       class="global-app-bar"
     >
       <v-app-bar-title class="global-brand"
-        ><span class="global-brand-mark" aria-hidden="true"
+        ><UserAvatar
+          v-if="shop.avatarId"
+          class="global-brand-mark global-brand-photo"
+          :name="shop.name"
+          :avatar-id="shop.avatarId" /><span
+          v-else
+          class="global-brand-mark"
+          aria-hidden="true"
           ><v-icon icon="mdi-content-cut" size="17" /></span
         ><span class="global-brand-name">{{ shop.name }}</span></v-app-bar-title
       >
@@ -79,6 +99,12 @@ watch(
         icon="mdi-store-search-outline"
         title="Barbearia não encontrada"
         subtitle="Confira o link que a sua barbearia enviou"
+      />
+      <AuthCard
+        v-else-if="shop.suspended"
+        icon="mdi-calendar-clock"
+        title="Agenda temporariamente indisponível"
+        subtitle="Tente novamente mais tarde"
       />
       <router-view v-else />
     </v-main>

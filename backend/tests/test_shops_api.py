@@ -50,9 +50,11 @@ def book(api, admin, day, customer: str, service: str, start: str = "09:00"):
 def test_every_table_with_shop_data_is_filtered():
     models = {mapper.class_ for mapper in Base.registry.mappers}
     assert {m for m in models if "shop_id" in m.__table__.columns} == {m for m in models if issubclass(m, ShopMixin)}
-    # Tabelas sem a coluna: a própria barbearia, os registros internos e as que dependem de um usuário ou agendamento.
+    # Tabelas sem a coluna: a própria barbearia, o dono do sistema, os registros internos e as que dependem de um usuário ou agendamento.
     assert {m.__name__ for m in models if not issubclass(m, ShopMixin)} == {
         "Shop",
+        "Owner",
+        "OwnerSession",
         "Avatar",
         "RefreshToken",
         "PasswordResetToken",
@@ -67,7 +69,7 @@ def test_each_link_opens_its_own_shop(api, other, tomorrow):
     get = api.client.get
     for slug, name, service in (("barbearia", "Barbearia", "Corte"), ("NAVALHA", "Navalha", "Platinado")):
         headers = {"X-Shop": slug}
-        assert get("/api/v1/shop", headers=headers).json() == {"slug": slug.lower(), "name": name}
+        assert get("/api/v1/shop", headers=headers).json() == {"slug": slug.lower(), "name": name, "suspended": False, "avatar_id": None}
         assert service in [item["name"] for item in get("/api/v1/services", headers=headers).json()]
     assert len(get("/api/v1/services", headers={"X-Shop": OTHER}).json()) == 1
     # Sem link não dá para adivinhar de qual barbearia se trata.

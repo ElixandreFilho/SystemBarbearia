@@ -3,6 +3,7 @@ import { reactive, ref, watch } from "vue";
 
 import SchedulePanel from "../components/SchedulePanel.vue";
 import ServicesPanel from "../components/ServicesPanel.vue";
+import ShopPhoto from "../components/ShopPhoto.vue";
 import { useBooking } from "../composables/useBooking";
 import { clearDraft, saveDraft } from "../utils/bookingDraft";
 import { scrollToPanel } from "../utils/scroll";
@@ -31,6 +32,7 @@ watch(
   <main class="client-content">
     <div class="client-container">
       <header class="client-intro">
+        <ShopPhoto />
         <div>
           <h1>Escolha seu horário</h1>
           <p>

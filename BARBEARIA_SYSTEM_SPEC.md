@@ -41,11 +41,13 @@
 
 ## 1. Visão geral do sistema
 
-Sistema web de agendamento para **várias barbearias**, cada uma com o próprio link, clientes e agenda, com dois perfis de acesso: **ADMIN** (dono/barbeiro) e **CLIENTE**.
+Sistema web de agendamento para **várias barbearias**, cada uma com o próprio link, clientes e agenda, com dois perfis de acesso: **ADMIN** (barbeiro) e **CLIENTE**. À parte, o **dono do sistema** cria e administra as barbearias em `/sistema`.
 
 O núcleo do produto é o motor de disponibilidade: transformar duração de serviços + horário de funcionamento + capacidade simultânea + exceções (folgas, feriados, bloqueios) em uma lista confiável de horários agendáveis, sem jamais permitir overbooking — mesmo sob concorrência real.
 
 **[DECISÃO] Várias barbearias no mesmo sistema.** Um banco e uma aplicação atendem todas; cada registro guarda a sua barbearia (`shop_id`). O filtro não fica em cada rota: `app/shops.py` o aplica a toda leitura, alteração e exclusão, preenche os registros novos e recusa consultas sem barbearia definida. A barbearia vem da conta de quem entrou ou, antes do login, do endereço (`/<barbearia>`, enviado no cabeçalho `X-Shop`). A mesma pessoa pode ter contas independentes em barbearias diferentes. Um barbeiro por barbearia nesta fase.
+
+**[DECISÃO] Dono do sistema fora das barbearias.** Só ele cria barbearias. A conta fica em tabelas próprias (`owners`, `owner_sessions`), com token que não vale nas rotas das barbearias, nem o contrário. Ele vê cadastro, situação, preço, vencimento e a quantidade de agendamentos do mês; nunca a agenda, os clientes ou o faturamento. O fim do teste (14 dias) e o vencimento só avisam na tela: suspender é sempre manual. Suspensa, a barbearia responde 423 a todos, o link mostra "Agenda temporariamente indisponível", nada é apagado e as sessões voltam a valer ao reativar.
 
 **Fora de escopo nesta fase (roadmap futuro):** pagamento online, múltiplos barbeiros/profissionais com agendas independentes, app nativo, integração WhatsApp/SMS real (a arquitetura já deixa o gancho pronto), **lembrete automático antes do atendimento** (removido a pedido — ver [DECISÃO] na seção 15: exigiria um processo rodando continuamente, e portanto hospedagem *always-on* paga).
 
@@ -59,6 +61,7 @@ O núcleo do produto é o motor de disponibilidade: transformar duração de ser
 - RF03: Logout com revogação de sessão.
 - RF04: Recuperação de senha por e-mail (token com expiração) ou por senha provisória gerada pelo administrador (24 horas, uso único); a senha atual nunca é exibida.
 - RF05: Edição dos próprios dados (nome, nome de usuário, e-mail, telefone, senha).
+- RF06: Foto opcional de cada pessoa e da barbearia, nos cadastros e nas telas de edição. O barbeiro vê a dos clientes dele; todos veem a da barbearia, inclusive antes do login. O barbeiro também pode pôr a foto do cliente e a da barbearia; o dono do sistema, a da barbearia.
 
 ### RF — Admin
 - RF10: Login administrativo (mesma tabela de usuários, role `ADMIN`).
@@ -75,6 +78,13 @@ O núcleo do produto é o motor de disponibilidade: transformar duração de ser
 - RF21: Cadastrar/editar/remover feriados e datas especiais (com horário customizado ou fechamento total).
 - RF22: Bloquear/desbloquear horários pontuais (ex.: manutenção, compromisso pessoal).
 - RF23: Visualizar dashboard com indicadores do dia/semana.
+
+### RF — Dono do sistema
+- RF24: Login próprio, em `/sistema`.
+- RF25: Criar barbearia com o link, o barbeiro e a senha provisória dele; o link não muda depois.
+- RF26: Listar e editar barbearias: nome, responsável, contato, situação, valor mensal e vencimento.
+- RF27: Suspender e reativar uma barbearia, sem apagar dados.
+- RF28: Gerar nova senha provisória para o barbeiro.
 
 ### RF — Cliente
 - RF30: Consultar catálogo de serviços com preço e duração.
@@ -273,7 +283,9 @@ frontend/
 
 | Entidade | Campos principais | Observações |
 |---|---|---|
-| **Shop** | id (UUID, PK), slug (unique), created_at | A barbearia; o slug é o endereço dela. E-mail, telefone e nome de usuário são únicos dentro de cada uma |
+| **Shop** | id (UUID, PK), slug (unique), on_trial, due_on (fim do teste ou próximo vencimento, nullable), monthly_price_cents (nullable), suspended_at (nullable), avatar_id (FK Avatar, nullable), created_at | A barbearia; o slug é o endereço dela. E-mail, telefone e nome de usuário são únicos dentro de cada uma |
+| **Owner** | id (UUID, PK), name, email (unique), password_hash, failed_login_attempts, locked_until, created_at | Dono do sistema, sem barbearia |
+| **OwnerSession** | id, owner_id (FK), token_hash (unique), expires_at, created_at | Sessão de 7 dias; sair ou trocar a senha a apaga |
 | **User** | id (UUID, PK), shop_id (FK), full_name, username (nullable, unique, minúsculas), email (nullable, unique), phone (nullable, unique, só dígitos), whatsapp_without_ninth, password_hash, temporary_password_expires_at (nullable), role (ADMIN/CUSTOMER), is_active, email_verified_at, phone_verified_at, failed_login_attempts, locked_until, avatar_id (nullable), created_at, updated_at | `CHECK (email IS NOT NULL OR phone IS NOT NULL)` |
 | **BarbershopSettings** | shop_id (PK, FK), name, timezone, capacity (int), booking_window_days (default 6: hoje e mais 6 dias), min_cancellation_notice_minutes, no_show_grace_minutes, slot_granularity_minutes (default 15), updated_at | Uma linha por barbearia |
 | **Service** | id, shop_id (FK), name, description, price_cents (int), duration_minutes (int), is_active, created_at, updated_at | Preço em centavos evita erro de ponto flutuante |
@@ -284,7 +296,7 @@ frontend/
 | **AppointmentService** | id, appointment_id (FK), service_id (FK), price_cents_snapshot, duration_minutes_snapshot | Snapshot no momento da reserva — editar preço de um serviço não altera agendamentos passados |
 | **Notification** | id, user_id (FK), appointment_id (FK nullable), channel (EMAIL/WEB_PUSH/WHATSAPP), type (enum), status (PENDING/SENT/FAILED), payload (JSONB), sent_at, error_message, created_at | Extensível a novos canais |
 | **PasswordResetToken** | id, user_id (FK), token_hash, expires_at, used_at, created_at | Token nunca guardado em texto puro |
-| **Avatar** | id (UUID, PK), user_id (FK, unique), content_type, data | Foto de perfil opcional; o id muda a cada envio |
+| **Avatar** | id (UUID, PK), user_id (FK, unique; vazio na foto da barbearia), content_type, data | Foto opcional de pessoa ou barbearia; o id muda a cada envio |
 | **RefreshToken** | id, user_id (FK), token_hash, expires_at, revoked_at, replaced_by_id (nullable, self-FK), user_agent, ip_address, created_at | Suporta rotação e detecção de reuso |
 | **AuditLog** | id, actor_user_id (FK), action, entity_type, entity_id, metadata (JSONB), ip_address, created_at | Ações administrativas sensíveis |
 
@@ -351,6 +363,8 @@ POST   /api/v1/admin/customers
 GET    /api/v1/admin/customers/{id}
 PATCH  /api/v1/admin/customers/{id}
 DELETE /api/v1/admin/customers/{id}       # desativa (soft)
+PUT    /api/v1/admin/customers/{id}/avatar
+DELETE /api/v1/admin/customers/{id}/avatar
 
 Admin — serviços
 GET    /api/v1/admin/services
@@ -382,7 +396,22 @@ DELETE /api/v1/admin/blocked-slots/{id}
 Admin — configurações e dashboard
 GET    /api/v1/admin/settings
 PATCH  /api/v1/admin/settings
+PUT    /api/v1/admin/shop/avatar
+DELETE /api/v1/admin/shop/avatar
 GET    /api/v1/admin/dashboard/summary
+
+Dono do sistema (exige o token dele)
+POST   /api/v1/owner/login
+POST   /api/v1/owner/refresh
+POST   /api/v1/owner/logout
+GET    /api/v1/owner/shops
+POST   /api/v1/owner/shops
+PATCH  /api/v1/owner/shops/{id}
+PUT    /api/v1/owner/shops/{id}/avatar
+DELETE /api/v1/owner/shops/{id}/avatar
+POST   /api/v1/owner/shops/{id}/suspend
+POST   /api/v1/owner/shops/{id}/reactivate
+POST   /api/v1/owner/shops/{id}/temporary-password
 
 Infra
 GET    /health

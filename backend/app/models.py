@@ -18,6 +18,42 @@ class Shop(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     # Endereço da barbearia: meusistema.com/<slug>. O nome exibido fica em BarbershopSettings.
     slug: Mapped[str] = mapped_column(String(60))
+    on_trial: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Em teste, o último dia do teste; depois, o próximo vencimento. Só avisa: suspender é sempre manual.
+    due_on: Mapped[Date | None] = mapped_column()
+    monthly_price_cents: Mapped[int | None] = mapped_column(Integer)
+    # Preenchido, ninguém da barbearia entra nem agenda; os dados continuam guardados.
+    suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Foto ou logomarca atual, em "avatars".
+    avatar_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("avatars.id", name="shops_avatar_id_fkey", ondelete="SET NULL", use_alter=True)
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Owner(Base):
+    """Dono do sistema. Fica fora de "users": não pertence a barbearia nenhuma nem entra em nenhuma."""
+
+    __tablename__ = "owners"
+    __table_args__ = (UniqueConstraint("email", name="owners_email_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(320))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OwnerSession(Base):
+    __tablename__ = "owner_sessions"
+    __table_args__ = (UniqueConstraint("token_hash", name="owner_sessions_token_hash_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -76,13 +112,14 @@ class User(ShopMixin, Base):
 
 
 class Avatar(Base):
-    """Foto de perfil, separada de "users" para não ser lida a cada consulta de usuário."""
+    """Foto de pessoa ou de barbearia, em tabela própria para não ser lida a cada consulta."""
 
     __tablename__ = "avatars"
     __table_args__ = (UniqueConstraint("user_id", name="avatars_user_id_key"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Vazio na foto de uma barbearia, que é apontada por "shops".
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     content_type: Mapped[str] = mapped_column(String(20))
     data: Mapped[bytes] = mapped_column(LargeBinary)
 

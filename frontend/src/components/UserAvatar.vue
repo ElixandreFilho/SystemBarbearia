@@ -7,14 +7,19 @@ import { avatarUrl } from "../services/api";
 const props = defineProps<{
   name: string;
   avatarId?: string | null;
+  /** Endereço de uma foto ainda não enviada; tem preferência. */
+  src?: string;
   /** Descrição do clique; com ela a foto vira um botão. */
   action?: string;
 }>();
 const failed = ref(false);
+const url = computed(
+  () => props.src || (props.avatarId ? avatarUrl(props.avatarId) : ""),
+);
 const initial = computed(() => props.name.trim().charAt(0).toUpperCase());
 
 watch(
-  () => props.avatarId,
+  url,
   () => {
     failed.value = false;
   },
@@ -32,8 +37,8 @@ watch(
     :aria-hidden="action ? undefined : true"
   >
     <img
-      v-if="avatarId && !failed"
-      :src="avatarUrl(avatarId)"
+      v-if="url && !failed"
+      :src="url"
       alt=""
       decoding="async"
       @error="failed = true"

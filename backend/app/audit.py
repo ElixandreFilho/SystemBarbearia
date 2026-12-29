@@ -11,7 +11,7 @@ from app.models import AuditLog
 def record_audit(
     db: AsyncSession,
     request: Request,
-    actor_user_id: UUID,
+    actor_user_id: UUID | None,
     action: str,
     entity_type: str,
     entity_id: str | None = None,

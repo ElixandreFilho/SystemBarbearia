@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import DbSession, require_role
 from app.audit import record_audit
-from app.models import BarbershopSettings, BlockedSlot, BusinessHours, SpecialDate, User, UserRole
+from app.models import Avatar, BarbershopSettings, BlockedSlot, BusinessHours, Shop, SpecialDate, User, UserRole
+from app.photos import read_photo, set_photo
 from app.schemas import (
     BlockedSlotCreate,
     BlockedSlotResponse,
     BusinessHoursItem,
     BusinessHoursResponse,
+    PhotoResponse,
     SettingsResponse,
     SettingsUpdate,
     SpecialDateBase,
@@ -55,6 +57,24 @@ async def update_settings(payload: SettingsUpdate, request: Request, admin: Admi
     await db.commit()
     await db.refresh(settings)
     return settings
+
+
+async def change_shop_photo(db: DbSession, request: Request, admin: User, photo: Avatar | None) -> PhotoResponse:
+    shop = await db.get_one(Shop, admin.shop_id)
+    await set_photo(db, shop, photo)
+    record_audit(db, request, admin.id, "SHOP_PHOTO_CHANGED", "Shop", str(shop.id))
+    await db.commit()
+    return PhotoResponse(avatar_id=shop.avatar_id)
+
+
+@router.put("/shop/avatar", response_model=PhotoResponse)
+async def save_shop_photo(request: Request, admin: AdminUser, db: DbSession) -> PhotoResponse:
+    return await change_shop_photo(db, request, admin, await read_photo(request))
+
+
+@router.delete("/shop/avatar", response_model=PhotoResponse)
+async def remove_shop_photo(request: Request, admin: AdminUser, db: DbSession) -> PhotoResponse:
+    return await change_shop_photo(db, request, admin, None)
 
 
 @router.get("/business-hours", response_model=list[BusinessHoursResponse])

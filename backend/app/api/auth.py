@@ -167,8 +167,9 @@ async def login(
     rate_limit.login_by_account.reset(account_key)
     if temporary_password_expired(user):
         # Só quem digitou a senha certa chega aqui: dizer o motivo não revela a conta a estranhos.
+        issuer = "ao suporte" if user.role == UserRole.ADMIN else "à barbearia"
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="esta senha provisória venceu; peça outra à barbearia"
+            status_code=status.HTTP_403_FORBIDDEN, detail=f"esta senha provisória venceu; peça outra {issuer}"
         )
     user.failed_login_attempts = 0
     user.locked_until = None

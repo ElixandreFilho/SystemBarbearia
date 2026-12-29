@@ -162,6 +162,11 @@ body {
   color: var(--on-action);
   font-size: 1rem;
 }
+.global-brand-photo {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
 .global-brand-name {
   min-width: 0;
   overflow: hidden;
@@ -311,7 +316,8 @@ input[type="time"] {
 
 /* Os campos escuros precisam do seletor nativo de data/hora em versão clara. */
 
-.admin-content input {
+.admin-content input,
+.client-content input {
   color-scheme: var(--scheme);
 }
 

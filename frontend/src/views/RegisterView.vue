@@ -2,12 +2,14 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 
-import { ApiError } from "../services/api";
+import { ApiError, sendPhoto } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import { formatPhone } from "../utils/phone";
 import AuthCard from "../components/AuthCard.vue";
 import DraftNote from "../components/DraftNote.vue";
 import PasswordField from "../components/PasswordField.vue";
+import PhotoPicker from "../components/PhotoPicker.vue";
+import type { User } from "../types/auth";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -16,6 +18,7 @@ const phone = ref("");
 const username = ref("");
 const email = ref("");
 const password = ref("");
+const photo = ref<Blob | null>();
 const errorMessage = ref("");
 const loading = ref(false);
 
@@ -34,6 +37,13 @@ async function submit() {
       email: email.value || undefined,
       password: password.value,
     });
+    // A conta já existe: se a foto falhar, a pessoa entra e pode colocá-la no perfil.
+    if (photo.value)
+      auth.user = await sendPhoto<User>(
+        "/auth/me/avatar",
+        photo.value,
+        auth.accessToken ?? undefined,
+      ).catch(() => auth.user);
     await router.push(auth.homePath);
   } catch (error) {
     errorMessage.value =
@@ -55,6 +65,13 @@ async function submit() {
   >
     <DraftNote action="Crie sua conta" />
     <v-form @submit.prevent="submit">
+      <PhotoPicker
+        v-model="photo"
+        class="register-photo"
+        :name="fullName"
+        label="foto de perfil"
+        @failed="errorMessage = $event"
+      />
       <v-text-field
         v-model="fullName"
         label="Nome completo"
@@ -119,3 +136,9 @@ async function submit() {
     </template>
   </AuthCard>
 </template>
+
+<style scoped>
+.register-photo {
+  margin-bottom: 18px;
+}
+</style>

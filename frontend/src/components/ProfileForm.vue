@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { apiRequest } from "../services/api";
+import { apiRequest, sendPhoto } from "../services/api";
 import { useAuthStore } from "../stores/auth";
 import type { User } from "../types/auth";
 import { errorText } from "../utils/format";
 import { formatPhone, phoneDigits } from "../utils/phone";
-import { preparePhoto } from "../utils/photo";
 import PersonDialog from "./PersonDialog.vue";
 import PasswordField from "./PasswordField.vue";
-import UserAvatar from "./UserAvatar.vue";
+import PhotoPicker from "./PhotoPicker.vue";
 
 defineProps<{ variant: "outlined" | "filled" }>();
 const emit = defineEmits<{
@@ -23,7 +22,6 @@ const isCustomer = computed(() => auth.user?.role === "CUSTOMER");
 const saving = ref(false);
 const savingPhoto = ref(false);
 const photoOpen = ref(false);
-const photoInput = ref<HTMLInputElement | null>(null);
 const form = ref(currentData());
 const contactChanged = computed(
   () =>
@@ -93,46 +91,18 @@ async function save() {
   }
 }
 
-async function choosePhoto(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  // Limpa o campo para que a mesma foto possa ser escolhida de novo.
-  input.value = "";
-  if (!file) return;
+async function savePhoto(photo: Blob | null | undefined) {
+  if (photo === undefined) return;
   savingPhoto.value = true;
   try {
-    const photo = await preparePhoto(file).catch(() => null);
-    if (!photo) {
-      emit(
-        "failed",
-        "Não foi possível abrir esta imagem. Use uma foto em JPG, PNG ou WebP.",
-      );
-      return;
-    }
-    auth.user = await apiRequest<User>(
+    auth.user = await sendPhoto<User>(
       "/auth/me/avatar",
-      { method: "PUT", body: photo, headers: { "Content-Type": photo.type } },
+      photo,
       auth.accessToken ?? undefined,
     );
-    emit("photoSaved", "Foto atualizada.");
+    emit("photoSaved", photo ? "Foto atualizada." : "Foto removida.");
   } catch (error) {
     emit("failed", errorText(error, "Não foi possível salvar a foto."));
-  } finally {
-    savingPhoto.value = false;
-  }
-}
-
-async function removePhoto() {
-  savingPhoto.value = true;
-  try {
-    auth.user = await apiRequest<User>(
-      "/auth/me/avatar",
-      { method: "DELETE" },
-      auth.accessToken ?? undefined,
-    );
-    emit("photoSaved", "Foto removida.");
-  } catch (error) {
-    emit("failed", errorText(error, "Não foi possível remover a foto."));
   } finally {
     savingPhoto.value = false;
   }
@@ -141,41 +111,16 @@ async function removePhoto() {
 
 <template>
   <form v-if="auth.user" class="profile-form" @submit.prevent="save">
-    <div class="profile-photo">
-      <UserAvatar
-        class="profile-photo-image"
-        :name="auth.user.full_name"
-        :avatar-id="auth.user.avatar_id"
-        :action="auth.user.avatar_id ? 'Ampliar minha foto' : undefined"
-        @click="photoOpen = Boolean(auth.user.avatar_id)"
-      />
-      <div class="profile-photo-actions">
-        <v-btn
-          class="secondary-button"
-          prepend-icon="mdi-camera-outline"
-          :loading="savingPhoto"
-          @click="photoInput?.click()"
-          >{{ auth.user.avatar_id ? "Trocar foto" : "Colocar foto" }}</v-btn
-        >
-        <v-btn
-          v-if="auth.user.avatar_id"
-          class="danger-outline-button"
-          :disabled="savingPhoto"
-          @click="removePhoto"
-          >Remover</v-btn
-        >
-        <small v-else>A foto é opcional.</small>
-      </div>
-      <input
-        ref="photoInput"
-        class="profile-photo-input"
-        type="file"
-        accept="image/*"
-        tabindex="-1"
-        aria-label="Escolher foto de perfil"
-        @change="choosePhoto"
-      />
-    </div>
+    <PhotoPicker
+      :name="auth.user.full_name"
+      :avatar-id="auth.user.avatar_id"
+      label="foto de perfil"
+      action="Ampliar minha foto"
+      :loading="savingPhoto"
+      @update:model-value="savePhoto"
+      @failed="emit('failed', $event)"
+      @open="photoOpen = true"
+    />
     <v-text-field
       v-model="form.full_name"
       label="Nome completo"
@@ -240,37 +185,5 @@ async function removePhoto() {
 .profile-form {
   display: grid;
   gap: 14px;
-}
-
-.profile-photo {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.profile-photo-image {
-  display: grid;
-  width: 84px;
-  height: 84px;
-  place-items: center;
-  border: 2px solid rgba(var(--color-steel-blue-rgb), 0.8);
-  border-radius: 50%;
-  background: var(--color-action);
-  color: var(--on-action);
-  font-size: 2rem;
-  font-weight: 700;
-}
-
-.profile-photo-actions {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  color: var(--text-soft);
-}
-
-.profile-photo-input {
-  display: none;
 }
 </style>

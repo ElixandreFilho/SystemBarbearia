@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-
-import { useShopStore } from "../stores/shop";
-import { useWhatsappStore } from "../stores/whatsapp";
-import { temporaryPasswordMessage } from "../utils/messages";
-import WhatsAppLink from "./WhatsAppLink.vue";
+import { ref, watch } from "vue";
 
 export interface TemporaryAccess {
   full_name: string;
@@ -13,23 +8,17 @@ export interface TemporaryAccess {
 }
 
 /** Mostrada uma única vez: depois de fechar, só gerando outra. */
-const props = defineProps<{ access: TemporaryAccess | null }>();
+const props = defineProps<{
+  access: TemporaryAccess | null;
+  /** Quem recebe a senha: "o cliente" ou "o barbeiro". */
+  person: string;
+  /** Conversa do WhatsApp com a mensagem pronta; ausente quando o telefone não serve. */
+  url: string | undefined;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
-const shop = useShopStore();
-const whatsapp = useWhatsappStore();
 const passwordRef = ref<HTMLElement | null>(null);
 const copyState = ref<"idle" | "copied" | "manual">("idle");
-const message = computed(() =>
-  props.access
-    ? temporaryPasswordMessage(
-        props.access.full_name,
-        props.access.password,
-        shop.name,
-      )
-    : "",
-);
-const url = computed(() => whatsapp.url(props.access?.phone, message.value));
 
 watch(
   () => props.access,
@@ -72,12 +61,12 @@ async function copy() {
           access.password
         }}</strong>
         <p class="temporary-password-note">
-          Vale por 24 horas e só serve para o cliente criar a própria senha. Ela
-          não aparece de novo depois de fechar.
+          Vale por 24 horas e só serve para {{ person }} criar a própria senha.
+          Ela não aparece de novo depois de fechar.
         </p>
         <p v-if="!url" class="temporary-password-note">
-          O telefone deste cliente está incompleto, por isso não há botão do
-          WhatsApp.
+          Não há um telefone completo no cadastro, por isso o botão do WhatsApp
+          não aparece.
         </p>
         <p class="temporary-password-note" role="status">
           {{
@@ -97,13 +86,7 @@ async function copy() {
           rel="noopener noreferrer"
           >Enviar pelo WhatsApp</v-btn
         >
-        <WhatsAppLink
-          class="temporary-password-retry"
-          retry
-          :phone="access.phone"
-          :name="access.full_name"
-          :message="message"
-        />
+        <slot />
         <v-btn
           class="secondary-button"
           :prepend-icon="
@@ -142,10 +125,6 @@ async function copy() {
   display: grid !important;
   grid-template-columns: 1fr !important;
   gap: 8px;
-}
-
-.temporary-password-retry {
-  justify-self: center;
 }
 
 .temporary-password-actions .v-btn {
