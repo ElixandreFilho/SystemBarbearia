@@ -167,6 +167,7 @@ def api(app_client, engine, monkeypatch) -> Api:
     record_email.html = []
     for module in ("app.api.auth", "app.api.appointments"):
         monkeypatch.setattr(f"{module}.deliver_email", record_email)
+    monkeypatch.setattr("app.api.auth.PASSWORD_RESET_SECONDS", 0)
     helper = Api(app_client, emails, engine)
     helper.email_html = record_email.html
     return helper

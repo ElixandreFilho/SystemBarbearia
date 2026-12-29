@@ -1,6 +1,7 @@
 import { shopSlug } from '../utils/shopLink'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8010/api/v1'
+// Publicado, o próprio site repassa /api (functions/api): o cookie de sessão exige o mesmo endereço.
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? 'http://localhost:8010/api/v1' : '/api/v1')
 
 export function avatarUrl(avatarId: string): string {
   return `${API_BASE_URL}/avatars/${avatarId}`

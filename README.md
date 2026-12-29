@@ -80,10 +80,17 @@ No PowerShell, defina a variável antes: `$env:TEST_DATABASE_URL = "..."`.
 ## Produção
 
 - `ENVIRONMENT=production` e `JWT_SECRET_KEY` com pelo menos 32 caracteres; sem isso a API não inicia.
-- Use HTTPS: o cookie de sessão só é enviado por conexão segura.
-- Atrás de um proxy, defina `FORWARDED_ALLOW_IPS` com o endereço dele. Sem isso, todos os acessos
-  parecem vir do mesmo IP e dividem o mesmo limite de tentativas de login.
-- O limite de tentativas fica na memória de cada processo. Com mais de uma réplica, limite também no proxy.
+- `DATABASE_URL` aceita o endereço do provedor como ele vem (`postgresql://...?sslmode=require`). Com
+  `sslmode=verify-full`, a API também confere o certificado do banco; é o recomendado no Neon.
+- Telas e API precisam estar no mesmo endereço, com HTTPS: o cookie de sessão não funciona de outro jeito.
+  No Cloudflare Pages, `frontend/functions/api` repassa `/api` para a API. Defina lá `API_ORIGIN` (endereço
+  da API) e `PROXY_SECRET`; a pasta raiz é `frontend`, o comando é `npm run build` e a saída é `dist`.
+- `PROXY_SECRET`, igual nos dois lados e com pelo menos 32 caracteres, faz a API recusar quem não passa pelo
+  site e confiar no IP informado por ele. Sem isso, todos dividiriam o mesmo limite de tentativas de login.
+- `APP_BASE_URL` é o endereço público, usado no link do e-mail de recuperação de senha.
+- O limite de tentativas fica na memória: rode uma única instância da API.
+- Aplique `alembic upgrade head` antes de publicar uma versão nova.
+- Não use `/health` para vigiar a API a cada minuto: ela consulta o banco e não o deixa dormir.
 - `/docs` fica disponível só em desenvolvimento.
 
 ## Regras da agenda

@@ -595,6 +595,7 @@ Como o sistema não tem mais nenhum processo de background contínuo (seção 15
 ```
 DATABASE_URL=
 JWT_SECRET_KEY=
+PROXY_SECRET=
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=30
 RESEND_API_KEY=
@@ -608,7 +609,7 @@ RATE_LIMIT_LOGIN_PER_MINUTE=10
 
 **Frontend (`.env`)**
 ```
-VITE_API_BASE_URL=https://api.dominio.com/api/v1
+VITE_API_BASE_URL=            # vazio em produção: a API fica em /api, no mesmo endereço
 VITE_SENTRY_DSN=
 ```
 

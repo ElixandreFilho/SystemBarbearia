@@ -1,5 +1,8 @@
+import secrets
+
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import get_settings
@@ -37,6 +40,10 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if settings.proxy_secret and request.url.path.startswith("/api/"):
+        informed = request.headers.get("X-Proxy-Secret", "")
+        if not secrets.compare_digest(informed.encode(), settings.proxy_secret.encode()):
+            return JSONResponse({"detail": "acesse pelo endereço do sistema"}, status_code=status.HTTP_403_FORBIDDEN)
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")

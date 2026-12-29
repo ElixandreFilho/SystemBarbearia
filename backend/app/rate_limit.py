@@ -3,9 +3,12 @@
 Vale por processo. Com mais de uma réplica, use também a regra equivalente no proxy.
 """
 import time
+from ipaddress import ip_address
 from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request, status
+
+from app.config import get_settings
 
 MAX_TRACKED_KEYS = 10_000
 
@@ -51,6 +54,12 @@ class RateLimiter:
 
 
 def client_ip(request: Request) -> str:
+    """Endereço de quem acessa. O cabeçalho só vale com PROXY_SECRET, exigido em `main.py`: sem ele, seria forjável."""
+    if get_settings().proxy_secret:
+        try:
+            return str(ip_address(request.headers.get("X-Client-IP", "").strip()))
+        except ValueError:
+            return "unknown"
     return request.client.host if request.client else "unknown"
 
 

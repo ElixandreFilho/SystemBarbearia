@@ -22,7 +22,7 @@ from app.models import (
     User,
     UserRole,
 )
-from app.notifications import deliver_email
+from app.notifications import SendBeforeResponseRoute, deliver_email
 from app.schedule.availability import MAX_CONCURRENT_APPOINTMENTS, TimeInterval, max_concurrent_overlaps
 from app.schedule.booking import (
     ACTIVE_STATUSES,
@@ -47,8 +47,10 @@ from app.schemas import (
     CancelAppointmentRequest,
 )
 
-router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"])
-admin_router = APIRouter(prefix="/api/v1/admin/appointments", tags=["admin-appointments"])
+router = APIRouter(prefix="/api/v1/appointments", tags=["appointments"], route_class=SendBeforeResponseRoute)
+admin_router = APIRouter(
+    prefix="/api/v1/admin/appointments", tags=["admin-appointments"], route_class=SendBeforeResponseRoute
+)
 AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 

@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     refresh_cookie_secure: bool = False
     resend_api_key: str | None = None
     resend_from_email: str = "Barbearia <noreply@example.com>"
+    # Combinado com o site, que repassa os pedidos: prova que o IP informado é verdadeiro.
+    proxy_secret: str = ""
     app_base_url: str = "http://localhost:5180"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
@@ -41,8 +43,12 @@ class Settings(BaseSettings):
             # Nunca cair em um segredo público: em desenvolvimento, cada processo gera o seu.
             logger.warning("JWT_SECRET_KEY ausente ou fraca; usando um segredo temporário neste processo")
             self.jwt_secret_key = secrets.token_urlsafe(48)
+        if self.proxy_secret and len(self.proxy_secret) < MIN_JWT_SECRET_LENGTH:
+            raise ValueError(f"PROXY_SECRET precisa de pelo menos {MIN_JWT_SECRET_LENGTH} caracteres aleatórios")
         if not self.is_development:
             self.refresh_cookie_secure = True
+            if not self.proxy_secret:
+                logger.warning("PROXY_SECRET ausente; atrás de um proxy, todos dividem o mesmo limite de tentativas")
         return self
 
 

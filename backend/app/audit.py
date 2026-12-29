@@ -6,6 +6,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AuditLog
+from app.rate_limit import client_ip
 
 
 def record_audit(
@@ -24,6 +25,6 @@ def record_audit(
             entity_type=entity_type,
             entity_id=entity_id,
             metadata_json=json.dumps(metadata or {}, ensure_ascii=False, default=str),
-            ip_address=request.client.host if request.client else None,
+            ip_address=client_ip(request),
         )
     )

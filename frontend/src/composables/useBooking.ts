@@ -5,7 +5,11 @@ import type { AvailabilityResponse, BookingRules, Service, SlotStatus } from '..
 import { readDraft } from '../utils/bookingDraft'
 import { addDays, errorText, formatDate, formatTime, parseDate } from '../utils/format'
 
-const REFRESH_INTERVAL = 20_000
+// Cada consulta mantém o banco ligado: atualiza sem pressa e para quando ninguém mexe na tela.
+// Ao confirmar, o servidor confere o horário de novo.
+const REFRESH_INTERVAL = 60_000
+const IDLE_LIMIT = 4 * 60_000
+const ACTIVITY = ['pointerdown', 'keydown', 'scroll'] as const
 
 interface BookingOptions {
   token?: () => string | undefined
@@ -154,8 +158,19 @@ export function useBooking({ token = () => undefined, allowPartial = false }: Bo
     await loadBoard()
   }
 
+  let lastActivity = Date.now()
+  const isIdle = () => Date.now() - lastActivity >= IDLE_LIMIT
+
+  /** Quem volta a mexer na tela parada recebe os horários atuais na hora. */
+  function onActivity() {
+    const wasIdle = isIdle()
+    lastActivity = Date.now()
+    if (wasIdle) void refresh()
+  }
+
   async function onVisibilityChange() {
     if (document.visibilityState !== 'visible') return
+    lastActivity = Date.now()
     if (started.value) await loadShop().catch(() => undefined)
     await refresh()
   }
@@ -180,11 +195,15 @@ export function useBooking({ token = () => undefined, allowPartial = false }: Bo
     void loadBoard()
   })
 
-  const timer = setInterval(() => void refresh(), REFRESH_INTERVAL)
+  const timer = setInterval(() => {
+    if (!isIdle()) void refresh()
+  }, REFRESH_INTERVAL)
+  ACTIVITY.forEach((name) => window.addEventListener(name, onActivity, { passive: true }))
   document.addEventListener('visibilitychange', onVisibilityChange)
   onMounted(start)
   onBeforeUnmount(() => {
     clearInterval(timer)
+    ACTIVITY.forEach((name) => window.removeEventListener(name, onActivity))
     document.removeEventListener('visibilitychange', onVisibilityChange)
   })
 

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Annotated
@@ -20,7 +21,7 @@ from app.audit import record_audit
 from app.config import get_settings
 from app.dependencies import CurrentShop, DbSession, get_current_user
 from app.models import PasswordResetToken, RefreshToken, Shop, User, UserRole
-from app.notifications import deliver_email
+from app.notifications import SendBeforeResponseRoute, deliver_email
 from app.schedule.booking import load_shop_settings
 from app.schemas import (
     AuthResponse,
@@ -35,7 +36,10 @@ from app.schemas import (
 from app.security import create_access_token, create_opaque_token, hash_password, hash_token, verify_password
 from app.sessions import revoke_sessions
 
-router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"], route_class=SendBeforeResponseRoute)
+
+# Com ou sem conta, o pedido de nova senha demora o mesmo: o tempo não revela quem é cliente.
+PASSWORD_RESET_SECONDS = 2
 REFRESH_COOKIE_PATH = "/api/v1/auth"
 # Duas abas podem renovar com o mesmo cookie; fora dessa folga, reuso indica cookie roubado.
 REFRESH_REUSE_LEEWAY = timedelta(seconds=30)
@@ -73,7 +77,7 @@ async def persist_refresh_token(db: DbSession, user: User, request: Request) -> 
             token_hash=hash_token(raw_token),
             expires_at=datetime.now(UTC) + timedelta(days=get_settings().refresh_token_expire_days),
             user_agent=request.headers.get("user-agent"),
-            ip_address=request.client.host if request.client else None,
+            ip_address=rate_limit.client_ip(request),
         )
     )
     return raw_token
@@ -303,6 +307,7 @@ async def request_password_reset(
     email = payload.email.lower()
     rate_limit.password_reset_by_ip.acquire(rate_limit.client_ip(request))
     rate_limit.password_reset_by_account.acquire(f"{shop.id}|{email}")
+    background.add_task(asyncio.sleep, PASSWORD_RESET_SECONDS)
     user = await db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
     if user and user.email:
         raw_token = await create_reset_token(db, user, datetime.now(UTC))

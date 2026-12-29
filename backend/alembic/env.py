@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.config import get_settings
+from app.database_url import sync_database
 from app.models import Base
 
 config = context.config
@@ -12,14 +13,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
-def sync_database_url() -> str:
-    # Driver explícito: a partir do SQLAlchemy 2.1, "postgresql://" passou a exigir psycopg 3.
-    return get_settings().database_url.replace("+asyncpg", "+psycopg2")
-
-
 def run_migrations_offline() -> None:
     context.configure(
-        url=sync_database_url(),
+        url=sync_database(get_settings().database_url),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -29,15 +25,9 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    from sqlalchemy import engine_from_config, pool
+    from sqlalchemy import create_engine, pool
 
-    configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = sync_database_url()
-    connectable = engine_from_config(
-        configuration,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    connectable = create_engine(sync_database(get_settings().database_url), poolclass=pool.NullPool)
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
