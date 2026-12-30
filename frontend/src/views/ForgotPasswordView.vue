@@ -3,7 +3,10 @@ import { ref } from "vue";
 
 import AuthCard from "../components/AuthCard.vue";
 import { ApiError, apiRequest } from "../services/api";
+import { useShopStore } from "../stores/shop";
 
+// Sem envio de e-mail configurado, só a barbearia pode liberar uma nova senha.
+const shop = useShopStore();
 const email = ref("");
 const errorMessage = ref("");
 const successMessage = ref("");
@@ -36,12 +39,21 @@ async function submit() {
 <template>
   <AuthCard
     title="Recuperar senha"
-    subtitle="Enviaremos as instruções para seu e-mail"
+    :subtitle="
+      shop.resetByEmail === false
+        ? 'A barbearia libera uma nova senha para você'
+        : 'Enviaremos as instruções para seu e-mail'
+    "
     icon="mdi-lock-reset"
     :error="errorMessage"
     :success="successMessage"
   >
-    <v-form @submit.prevent="submit">
+    <ol v-if="shop.resetByEmail === false" class="forgot-steps">
+      <li>Fale com a barbearia e peça uma senha provisória.</li>
+      <li>Você recebe a senha pelo WhatsApp. Ela vale por 24 horas.</li>
+      <li>Entre com ela e crie a sua nova senha.</li>
+    </ol>
+    <v-form v-else @submit.prevent="submit">
       <v-text-field
         v-model="email"
         label="E-mail"
@@ -56,7 +68,7 @@ async function submit() {
         >Enviar instruções</v-btn
       >
     </v-form>
-    <p class="forgot-note">
+    <p v-if="shop.resetByEmail !== false" class="forgot-note">
       Não cadastrou e-mail? Peça uma nova senha à barbearia pelo WhatsApp.
     </p>
     <template #links>
@@ -66,6 +78,16 @@ async function submit() {
 </template>
 
 <style scoped>
+.forgot-steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--color-paper);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
 .forgot-note {
   margin: 16px 0 0;
   color: var(--text-muted);

@@ -93,6 +93,23 @@ No PowerShell, defina a variável antes: `$env:TEST_DATABASE_URL = "..."`.
 - Não use `/health` para vigiar a API a cada minuto: ela consulta o banco e não o deixa dormir.
 - `/docs` fica disponível só em desenvolvimento.
 
+### Backup
+
+`.github/workflows/backup.yml` copia o banco todo dia às 4h17, restaura a cópia em um banco vazio para provar
+que ela serve, criptografa e guarda por 30 dias. Em repositório público ele se recusa a rodar.
+
+1. Em *Settings > Secrets and variables > Actions*, crie os segredos `DATABASE_URL` e `BACKUP_PASSPHRASE`
+   (20 caracteres ou mais) e a variável `BACKUP_ENABLED` com o valor `true`.
+2. Guarde a `BACKUP_PASSPHRASE` também fora do GitHub: **sem ela, nenhum backup pode ser aberto**.
+3. Em *Actions > Backup do banco*, rode uma vez para conferir.
+
+O banco precisa ser PostgreSQL 17 ou anterior; para um mais novo, mude `POSTGRES_IMAGE`. Para restaurar, baixe
+o arquivo da execução e aponte para um banco vazio:
+
+```bash
+DATABASE_URL="postgresql://..." BACKUP_PASSPHRASE="..." bash scripts/restore.sh barbearia-2027-01-01-0717.dump.gpg
+```
+
 ## Regras da agenda
 
 - Um atendimento por vez.

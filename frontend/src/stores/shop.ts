@@ -24,6 +24,8 @@ export const useShopStore = defineStore('shop', () => {
   const missing = ref(false)
   /** Acesso suspenso: ninguém entra nem agenda até ser reativado. */
   const suspended = ref(false)
+  /** `null` até o servidor responder. */
+  const resetByEmail = ref<boolean | null>(null)
   window.addEventListener(SHOP_SUSPENDED_EVENT, () => {
     suspended.value = true
   })
@@ -49,12 +51,19 @@ export const useShopStore = defineStore('shop', () => {
 
   async function load() {
     try {
-      const shop = await apiRequest<{ slug: string; name: string; suspended: boolean; avatar_id: string | null }>('/shop')
+      const shop = await apiRequest<{
+        slug: string
+        name: string
+        suspended: boolean
+        avatar_id: string | null
+        password_reset_by_email: boolean
+      }>('/shop')
       setName(shop.name)
       setPhoto(shop.avatar_id)
       rememberShop(shop.slug)
       missing.value = false
       suspended.value = shop.suspended
+      resetByEmail.value = shop.password_reset_by_email
     } catch (error) {
       // Sem resposta do servidor, mantém o último nome conhecido.
       if (!(error instanceof ApiError) || error.status !== 404) return
@@ -63,5 +72,5 @@ export const useShopStore = defineStore('shop', () => {
     }
   }
 
-  return { name, avatarId, missing, suspended, setName, setPhoto, load }
+  return { name, avatarId, missing, suspended, resetByEmail, setName, setPhoto, load }
 })

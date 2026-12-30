@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         return self.environment.strip().lower() in {"development", "test"}
 
+    @property
+    def emails_reach_customers(self) -> bool:
+        """O remetente de teste do Resend só entrega para o dono da conta."""
+        return bool(self.resend_api_key) and "resend.dev" not in self.resend_from_email
+
     @model_validator(mode="after")
     def require_safe_secrets(self) -> "Settings":
         weak = len(self.jwt_secret_key) < MIN_JWT_SECRET_LENGTH or self.jwt_secret_key in KNOWN_WEAK_SECRETS

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from app.config import get_settings
 from app.dependencies import AnyShop, DbSession, get_current_user
 from app.models import Avatar, User
 from app.photos import read_photo, set_photo
@@ -22,6 +23,7 @@ async def get_shop(shop: AnyShop, db: DbSession) -> ShopResponse:
         name=(await load_shop_settings(db)).name,
         suspended=shop.suspended_at is not None,
         avatar_id=shop.avatar_id,
+        password_reset_by_email=get_settings().emails_reach_customers,
     )
 
 

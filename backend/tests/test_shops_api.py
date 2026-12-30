@@ -69,7 +69,7 @@ def test_each_link_opens_its_own_shop(api, other, tomorrow):
     get = api.client.get
     for slug, name, service in (("barbearia", "Barbearia", "Corte"), ("NAVALHA", "Navalha", "Platinado")):
         headers = {"X-Shop": slug}
-        assert get("/api/v1/shop", headers=headers).json() == {"slug": slug.lower(), "name": name, "suspended": False, "avatar_id": None}
+        assert get("/api/v1/shop", headers=headers).json() == {"slug": slug.lower(), "name": name, "suspended": False, "avatar_id": None, "password_reset_by_email": False}
         assert service in [item["name"] for item in get("/api/v1/services", headers=headers).json()]
     assert len(get("/api/v1/services", headers={"X-Shop": OTHER}).json()) == 1
     # Sem link não dá para adivinhar de qual barbearia se trata.

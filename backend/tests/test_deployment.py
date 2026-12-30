@@ -116,3 +116,16 @@ def test_password_reset_time_does_not_reveal_the_account(api, monkeypatch):
         assert api.client.post("/api/v1/auth/password-reset/request", json={"email": email}).status_code == 200
         assert time.monotonic() - started >= 0.55, email
     assert [event for _, event in api.emails] == ["PASSWORD_RESET_REQUESTED"]
+
+
+def test_password_reset_by_email_needs_a_real_sender(api, monkeypatch):
+    def offered():
+        return api.client.get("/api/v1/shop").json()["password_reset_by_email"]
+
+    settings = get_settings()
+    assert offered() is False
+    monkeypatch.setattr(settings, "resend_api_key", "chave")
+    monkeypatch.setattr(settings, "resend_from_email", "Barbearia <onboarding@resend.dev>")
+    assert offered() is False
+    monkeypatch.setattr(settings, "resend_from_email", "Barbearia <aviso@exemplo.com.br>")
+    assert offered() is True

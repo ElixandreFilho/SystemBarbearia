@@ -1,0 +1,39 @@
+name: Backup do banco
+
+# Só roda depois de ligar: variável BACKUP_ENABLED=true e os segredos DATABASE_URL e BACKUP_PASSPHRASE.
+# Se falhar, o GitHub avisa o dono por e-mail.
+on:
+  schedule:
+    - cron: "17 7 * * *" # 4h17 em Fortaleza
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: backup
+
+jobs:
+  backup:
+    if: vars.BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Conferir se o repositório é privado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Em repositório público, qualquer pessoa baixa os arquivos gerados aqui.
+          [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true ] || {
+            echo "::error::Repositório público: o backup não foi feito."; exit 1; }
+      - uses: actions/checkout@v7
+      - name: Copiar, testar e criptografar
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: bash scripts/backup.sh backup
+      - uses: actions/upload-artifact@v7
+        with:
+          name: backup-${{ github.run_id }}
+          path: backup/*.gpg
+          retention-days: 30
+          if-no-files-found: error

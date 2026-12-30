@@ -195,6 +195,7 @@ class ShopResponse(BaseModel):
     name: str
     suspended: bool = False
     avatar_id: UUID | None = None
+    password_reset_by_email: bool = False
 
 
 # Texto em branco volta ao padrão.
