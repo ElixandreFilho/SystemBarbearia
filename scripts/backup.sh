@@ -8,7 +8,7 @@ set -euo pipefail
 [ "${#BACKUP_PASSPHRASE}" -ge 20 ] || { echo "BACKUP_PASSPHRASE precisa de pelo menos 20 caracteres" >&2; exit 1; }
 
 out="${1:?informe a pasta de saída}"
-image="${POSTGRES_IMAGE:-postgres:17-alpine}"
+image="${POSTGRES_IMAGE:-postgres:18-alpine}"
 name="barbearia-backup-$$"
 file="$out/barbearia-$(date -u +%Y-%m-%d-%H%M).dump.gpg"
 export SOURCE_URL="${DATABASE_URL/+asyncpg/}"
@@ -16,7 +16,8 @@ mkdir -p "$out"
 umask 077
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
-docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=local -e SOURCE_URL ${BACKUP_NETWORK:+--network "$BACKUP_NETWORK"} "$image" >/dev/null
+# O certificado raiz permite conferir a identidade do banco (sslmode=verify-full).
+docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=local -e SOURCE_URL -e PGSSLROOTCERT=/etc/ssl/cert.pem ${BACKUP_NETWORK:+--network "$BACKUP_NETWORK"} "$image" >/dev/null
 for _ in $(seq 60); do
   docker exec "$name" pg_isready -q -h 127.0.0.1 && break
   sleep 1

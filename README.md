@@ -103,7 +103,7 @@ que ela serve, criptografa e guarda por 30 dias. Em repositório público ele se
 2. Guarde a `BACKUP_PASSPHRASE` também fora do GitHub: **sem ela, nenhum backup pode ser aberto**.
 3. Em *Actions > Backup do banco*, rode uma vez para conferir.
 
-O banco precisa ser PostgreSQL 17 ou anterior; para um mais novo, mude `POSTGRES_IMAGE`. Para restaurar, baixe
+O banco precisa ser PostgreSQL 18 ou anterior; para um mais novo, mude `POSTGRES_IMAGE`. Para restaurar, baixe
 o arquivo da execução e aponte para um banco vazio:
 
 ```bash
